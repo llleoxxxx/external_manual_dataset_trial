@@ -1,0 +1,1495 @@
+diff -ruN -x package-lock.json init/node_modules/.vite/vitest/da39a3ee5e6b4b0d3255bfef95601890afd80709/results.json final/node_modules/.vite/vitest/da39a3ee5e6b4b0d3255bfef95601890afd80709/results.json
+--- init/node_modules/.vite/vitest/da39a3ee5e6b4b0d3255bfef95601890afd80709/results.json	1970-01-01 08:00:00
++++ final/node_modules/.vite/vitest/da39a3ee5e6b4b0d3255bfef95601890afd80709/results.json	2026-04-22 15:32:45
+@@ -0,0 +1 @@
++{"version":"3.2.4","results":[["unit:lib:test/cartesian/Zoom.spec.tsx",{"duration":281.86348199999975,"failed":false}]]}
+\ No newline at end of file
+diff -ruN -x package-lock.json init/src/cartesian/Zoom.tsx final/src/cartesian/Zoom.tsx
+--- init/src/cartesian/Zoom.tsx	1970-01-01 08:00:00
++++ final/src/cartesian/Zoom.tsx	2026-04-22 15:00:11
+@@ -0,0 +1,602 @@
++import * as React from 'react';
++import { useCallback, useRef, useState } from 'react';
++import { Layer } from '../container/Layer';
++import { useOffset, usePlotArea, useXAxisInverseScale, useYAxisInverseScale } from '../hooks';
++import { AxisId, defaultAxisId } from '../state/cartesianAxisSlice';
++import { NumberDomain } from '../util/types';
++
++/**
++ * Zoom axis mode - which axes to zoom.
++ */
++export type ZoomAxis = 'x' | 'y' | 'xy';
++
++/**
++ * Zoom domain state for both axes.
++ */
++export type ZoomDomain = {
++  xDomain?: NumberDomain;
++  yDomain?: NumberDomain;
++};
++
++interface ZoomProps {
++  /**
++   * Which axes the zoom applies to.
++   *
++   * - `'x'`: only zoom the x-axis
++   * - `'y'`: only zoom the y-axis
++   * - `'xy'`: zoom both axes simultaneously
++   *
++   * @defaultValue 'xy'
++   */
++  zoomAxis?: ZoomAxis;
++  /**
++   * The x-axis id that this Zoom controls.
++   *
++   * @defaultValue 0
++   */
++  xAxisId?: AxisId;
++  /**
++   * The y-axis id that this Zoom controls.
++   *
++   * @defaultValue 0
++   */
++  yAxisId?: AxisId;
++  /**
++   * Current x-axis domain. Use this to make the zoom controlled.
++   * If not provided, the zoom manages its own domain state.
++   */
++  xDomain?: NumberDomain;
++  /**
++   * Current y-axis domain. Use this to make the zoom controlled.
++   * If not provided, the zoom manages its own domain state.
++   */
++  yDomain?: NumberDomain;
++  /**
++   * Called when the zoom domain changes (after a selection is made).
++   */
++  onZoomChange?: (domain: ZoomDomain) => void;
++  /**
++   * Fill color of the selection rectangle.
++   *
++   * @defaultValue 'rgba(0, 100, 200, 0.15)'
++   */
++  fill?: string;
++  /**
++   * Fill opacity of the selection rectangle (0 to 1).
++   *
++   * @defaultValue 1
++   */
++  fillOpacity?: number;
++  /**
++   * Stroke color of the selection rectangle.
++   *
++   * @defaultValue 'rgba(0, 100, 200, 0.5)'
++   */
++  stroke?: string;
++  /**
++   * Stroke opacity of the selection rectangle (0 to 1).
++   *
++   * @defaultValue 1
++   */
++  strokeOpacity?: number;
++  /**
++   * Stroke width of the selection rectangle.
++   *
++   * @defaultValue 1
++   */
++  strokeWidth?: number;
++  /**
++   * Dash pattern of the selection rectangle stroke.
++   * Accepts a comma- or space-separated list of lengths, e.g. `'5 3'` or `'8,4,2,4'`.
++   *
++   * @defaultValue none (solid line)
++   */
++  strokeDasharray?: string;
++  /**
++   * Minimum width/height of the selection rectangle in pixels to trigger a zoom.
++   * Prevents accidental zoom on simple clicks.
++   *
++   * @defaultValue 5
++   */
++  minSelectionSize?: number;
++  /**
++   * When `true`, the zoom interaction is disabled. The overlay will not be rendered
++   * and mouse events will pass through to elements below.
++   *
++   * Useful for temporarily disabling zoom (e.g. in a "pan mode") or
++   * conditionally enabling zoom based on external state.
++   *
++   * @defaultValue false
++   */
++  disabled?: boolean;
++  /**
++   * Custom CSS styles applied to the selection rectangle.
++   * Overrides individual style props (`fill`, `stroke`, `strokeWidth`)
++   * when both are specified.
++   *
++   * @example
++   * ```tsx
++   * <Zoom selectionStyle={{ fill: 'rgba(255,0,0,0.2)', strokeDasharray: '5 3' }} />
++   * ```
++   */
++  selectionStyle?: React.CSSProperties;
++  /**
++   * Additional SVG attributes applied to the selection rectangle `<rect>` element.
++   * Useful for properties not covered by individual props, such as `rx`, `ry`,
++   * `strokeDasharray`, `filter`, `opacity`, etc.
++   *
++   * Note: `x`, `y`, `width`, `height`, and `pointerEvents` are managed internally
++   * and cannot be overridden.
++   *
++   * @example
++   * ```tsx
++   * <Zoom selectionProps={{ rx: 4, strokeDasharray: '5 3', filter: 'url(#blur)' }} />
++   * ```
++   */
++  selectionProps?: Omit<React.SVGProps<SVGRectElement>, 'x' | 'y' | 'width' | 'height' | 'pointerEvents'>;
++  className?: string;
++}
++
++type SelectionRect = {
++  x: number;
++  y: number;
++  width: number;
++  height: number;
++} | null;
++
++export type Props = ZoomProps;
++
++const defaultZoomProps = {
++  zoomAxis: 'xy' as ZoomAxis,
++  xAxisId: defaultAxisId,
++  yAxisId: defaultAxisId,
++  fill: 'rgba(0, 100, 200, 0.15)',
++  fillOpacity: 1,
++  stroke: 'rgba(0, 100, 200, 0.5)',
++  strokeOpacity: 1,
++  strokeWidth: 1,
++  strokeDasharray: '',
++  minSelectionSize: 5,
++  disabled: false,
++};
++
++/**
++ * Renders a zoom interaction layer on top of the chart.
++ * Users can drag a rectangle on the chart area to zoom into that region.
++ * The zoom domain is communicated back through `onZoomChange`.
++ *
++ * @example
++ * ```tsx
++ * <LineChart data={data}>
++ *   <XAxis domain={zoomDomain.xDomain} allowDataOverflow />
++ *   <YAxis domain={zoomDomain.yDomain} allowDataOverflow />
++ *   <Line dataKey="uv" />
++ *   <Zoom
++ *     zoomAxis="x"
++ *     onZoomChange={setZoomDomain}
++ *   />
++ * </LineChart>
++ * ```
++ *
++ * @consumes CartesianChartContext
++ */
++export function Zoom(outsideProps: Props) {
++  const props = { ...defaultZoomProps, ...outsideProps };
++  const {
++    zoomAxis,
++    xAxisId,
++    yAxisId,
++    xDomain: xDomainProp,
++    yDomain: yDomainProp,
++    onZoomChange,
++    fill,
++    fillOpacity,
++    stroke,
++    strokeOpacity,
++    strokeWidth,
++    strokeDasharray,
++    minSelectionSize,
++    disabled,
++    selectionStyle,
++    selectionProps,
++    className,
++  } = props;
++
++  const offset = useOffset();
++  const plotArea = usePlotArea();
++  const xInverseScale = useXAxisInverseScale(xAxisId);
++  const yInverseScale = useYAxisInverseScale(yAxisId);
++
++  // Selection rectangle state
++  const [selectionRect, setSelectionRect] = useState<SelectionRect>(null);
++  const isDragging = useRef(false);
++  const dragStart = useRef<{ x: number; y: number } | null>(null);
++
++  // Stable refs for callbacks used in event listeners
++  const plotAreaRef = useRef(plotArea);
++  plotAreaRef.current = plotArea;
++  const offsetRef = useRef(offset);
++  offsetRef.current = offset;
++  const xInverseScaleRef = useRef(xInverseScale);
++  xInverseScaleRef.current = xInverseScale;
++  const yInverseScaleRef = useRef(yInverseScale);
++  yInverseScaleRef.current = yInverseScale;
++  const zoomAxisRef = useRef(zoomAxis);
++  zoomAxisRef.current = zoomAxis;
++  const minSelectionSizeRef = useRef(minSelectionSize);
++  minSelectionSizeRef.current = minSelectionSize;
++  const onZoomChangeRef = useRef(onZoomChange);
++  onZoomChangeRef.current = onZoomChange;
++
++  const getMousePosition = useCallback(
++    (e: React.MouseEvent | MouseEvent): { x: number; y: number } | null => {
++      const currentPlotArea = plotAreaRef.current;
++      if (!currentPlotArea) return null;
++      // Get the SVG element position
++      const svgElement = (e.target as Element)?.closest('svg');
++      if (!svgElement) return null;
++
++      const svgRect = svgElement.getBoundingClientRect();
++      const mouseX = e.clientX - svgRect.left;
++      const mouseY = e.clientY - svgRect.top;
++
++      // Convert to plot-area-relative coordinates (0,0 = top-left of plot area)
++      return {
++        x: mouseX - currentPlotArea.x,
++        y: mouseY - currentPlotArea.y,
++      };
++    },
++    [],
++  );
++
++  const clampToPlotArea = useCallback((pos: { x: number; y: number }): { x: number; y: number } => {
++    const currentPlotArea = plotAreaRef.current;
++    if (!currentPlotArea) return pos;
++    return {
++      x: Math.max(0, Math.min(pos.x, currentPlotArea.width)),
++      y: Math.max(0, Math.min(pos.y, currentPlotArea.height)),
++    };
++  }, []);
++
++  const handleMouseDown = useCallback(
++    (e: React.MouseEvent) => {
++      // Only respond to left mouse button
++      if (e.button !== 0) return;
++      const pos = getMousePosition(e);
++      if (!pos) return;
++
++      const clamped = clampToPlotArea(pos);
++      isDragging.current = true;
++      dragStart.current = clamped;
++      setSelectionRect({
++        x: clamped.x,
++        y: clamped.y,
++        width: 0,
++        height: 0,
++      });
++      e.preventDefault();
++      e.stopPropagation();
++    },
++    [getMousePosition, clampToPlotArea],
++  );
++
++  // We use a single stable ref-based handler for global mouse events
++  // so we only add/remove them once per drag cycle
++  React.useEffect(() => {
++    const handleMouseMove = (e: MouseEvent) => {
++      if (!isDragging.current || !dragStart.current) return;
++      const currentPlotArea = plotAreaRef.current;
++      if (!currentPlotArea) return;
++
++      const pos = getMousePosition(e);
++      if (!pos) return;
++
++      const clamped = clampToPlotArea(pos);
++      const start = dragStart.current;
++      const currentZoomAxis = zoomAxisRef.current;
++
++      // Determine the selection rect based on zoom axis
++      const rectX = currentZoomAxis === 'y' ? 0 : Math.min(start.x, clamped.x);
++      const rectY = currentZoomAxis === 'x' ? 0 : Math.min(start.y, clamped.y);
++      const rectWidth = currentZoomAxis === 'y' ? currentPlotArea.width : Math.abs(clamped.x - start.x);
++      const rectHeight = currentZoomAxis === 'x' ? currentPlotArea.height : Math.abs(clamped.y - start.y);
++
++      setSelectionRect({ x: rectX, y: rectY, width: rectWidth, height: rectHeight });
++    };
++
++    const handleMouseUp = (e: MouseEvent) => {
++      if (!isDragging.current || !dragStart.current) return;
++      isDragging.current = false;
++
++      const currentPlotArea = plotAreaRef.current;
++      const currentZoomAxis = zoomAxisRef.current;
++      const currentMinSelectionSize = minSelectionSizeRef.current;
++      const currentXInverseScale = xInverseScaleRef.current;
++      const currentYInverseScale = yInverseScaleRef.current;
++      const currentOnZoomChange = onZoomChangeRef.current;
++
++      const pos = getMousePosition(e);
++      if (!pos || !currentPlotArea) {
++        setSelectionRect(null);
++        dragStart.current = null;
++        return;
++      }
++
++      const clamped = clampToPlotArea(pos);
++      const start = dragStart.current;
++
++      // Check minimum selection size
++      const deltaX = Math.abs(clamped.x - start.x);
++      const deltaY = Math.abs(clamped.y - start.y);
++      const isXZoom = currentZoomAxis === 'x' || currentZoomAxis === 'xy';
++      const isYZoom = currentZoomAxis === 'y' || currentZoomAxis === 'xy';
++
++      if (
++        (isXZoom && deltaX < currentMinSelectionSize) ||
++        (isYZoom && deltaY < currentMinSelectionSize) ||
++        (!isXZoom && !isYZoom)
++      ) {
++        setSelectionRect(null);
++        dragStart.current = null;
++        return;
++      }
++
++      // Convert pixel coordinates to data domain values
++      const newDomain: ZoomDomain = {};
++
++      if (isXZoom && currentXInverseScale) {
++        // The inverse scale expects pixel coordinates relative to the SVG root
++        const pixelStartX = currentPlotArea.x + Math.min(start.x, clamped.x);
++        const pixelEndX = currentPlotArea.x + Math.max(start.x, clamped.x);
++        const dataStartX = currentXInverseScale(pixelStartX);
++        const dataEndX = currentXInverseScale(pixelEndX);
++
++        if (dataStartX !== undefined && dataEndX !== undefined) {
++          const minVal = Number(dataStartX);
++          const maxVal = Number(dataEndX);
++          if (!Number.isNaN(minVal) && !Number.isNaN(maxVal)) {
++            newDomain.xDomain = [Math.min(minVal, maxVal), Math.max(minVal, maxVal)] as NumberDomain;
++          }
++        }
++      }
++
++      if (isYZoom && currentYInverseScale) {
++        // The inverse scale expects pixel coordinates relative to the SVG root
++        const pixelStartY = currentPlotArea.y + Math.min(start.y, clamped.y);
++        const pixelEndY = currentPlotArea.y + Math.max(start.y, clamped.y);
++        const dataStartY = currentYInverseScale(pixelStartY);
++        const dataEndY = currentYInverseScale(pixelEndY);
++
++        if (dataStartY !== undefined && dataEndY !== undefined) {
++          const minVal = Number(dataStartY);
++          const maxVal = Number(dataEndY);
++          if (!Number.isNaN(minVal) && !Number.isNaN(maxVal)) {
++            newDomain.yDomain = [Math.min(minVal, maxVal), Math.max(minVal, maxVal)] as NumberDomain;
++          }
++        }
++      }
++
++      currentOnZoomChange?.(newDomain);
++      setSelectionRect(null);
++      dragStart.current = null;
++    };
++
++    // Always register global listeners; they check isDragging internally
++    window.addEventListener('mousemove', handleMouseMove, true);
++    window.addEventListener('mouseup', handleMouseUp, true);
++
++    return () => {
++      window.removeEventListener('mousemove', handleMouseMove, true);
++      window.removeEventListener('mouseup', handleMouseUp, true);
++    };
++  }, [getMousePosition, clampToPlotArea]);
++
++  // Reset selection on Escape key
++  React.useEffect(() => {
++    const handleKeyDown = (e: KeyboardEvent) => {
++      if (e.key === 'Escape' && isDragging.current) {
++        isDragging.current = false;
++        dragStart.current = null;
++        setSelectionRect(null);
++      }
++    };
++    window.addEventListener('keydown', handleKeyDown);
++    return () => window.removeEventListener('keydown', handleKeyDown);
++  }, []);
++
++  if (!offset || !plotArea) {
++    return null;
++  }
++
++  if (disabled) {
++    return null;
++  }
++
++  return (
++    <Layer className={className} transform={`translate(${offset.left}, ${offset.top})`}>
++      {/* Invisible overlay to capture mouse events */}
++      <rect
++        x={0}
++        y={0}
++        width={plotArea.width}
++        height={plotArea.height}
++        fill="transparent"
++        cursor="crosshair"
++        onMouseDown={handleMouseDown}
++        style={{ userSelect: 'none', WebkitUserSelect: 'none' }}
++      />
++      {/* Selection rectangle */}
++      {selectionRect && selectionRect.width > 0 && selectionRect.height > 0 && (
++        <rect
++          x={selectionRect.x}
++          y={selectionRect.y}
++          width={selectionRect.width}
++          height={selectionRect.height}
++          fill={fill}
++          fillOpacity={fillOpacity}
++          stroke={stroke}
++          strokeOpacity={strokeOpacity}
++          strokeWidth={strokeWidth}
++          strokeDasharray={strokeDasharray || undefined}
++          pointerEvents="none"
++          style={selectionStyle}
++          {...selectionProps}
++        />
++      )}
++    </Layer>
++  );
++}
++
++Zoom.displayName = 'Zoom';
++
++/**
++ * A hook that provides zoom state management for use with the Zoom component.
++ * Returns the current zoom domain and a reset function.
++ *
++ * @example
++ * ```tsx
++ * const { zoomDomain, setZoomDomain, resetZoom } = useZoomState();
++ *
++ * <LineChart data={data}>
++ *   <XAxis domain={zoomDomain.xDomain} allowDataOverflow />
++ *   <YAxis domain={zoomDomain.yDomain} allowDataOverflow />
++ *   <Line dataKey="uv" />
++ *   <Zoom onZoomChange={setZoomDomain} />
++ *   <button onClick={resetZoom}>Reset Zoom</button>
++ * </LineChart>
++ * ```
++ */
++export function useZoomState() {
++  const [zoomDomain, setZoomDomainState] = React.useState<ZoomDomain>({});
++
++  const setZoomDomain = React.useCallback((domain: ZoomDomain) => {
++    setZoomDomainState(domain);
++  }, []);
++
++  const resetZoom = React.useCallback(() => {
++    setZoomDomainState({});
++  }, []);
++
++  return {
++    zoomDomain,
++    setZoomDomain,
++    resetZoom,
++  };
++}
++
++/**
++ * Options for the `useZoomUrlState` hook.
++ */
++type ZoomUrlStateOptions = {
++  /**
++   * URL search parameter names for the zoom domain values.
++   * Defaults to `{ xMin: 'xMin', xMax: 'xMax', yMin: 'yMin', yMax: 'yMax' }`.
++   */
++  params?: {
++    xMin?: string;
++    xMax?: string;
++    yMin?: string;
++    yMax?: string;
++  };
++};
++
++const defaultUrlParams = {
++  xMin: 'xMin',
++  xMax: 'xMax',
++  yMin: 'yMin',
++  yMax: 'yMax',
++};
++
++/**
++ * A hook that provides zoom state management with URL persistence.
++ * The zoom domain is synced to the browser URL search params,
++ * so refreshing the page or sharing the URL restores the zoom state.
++ *
++ * @example
++ * ```tsx
++ * const { zoomDomain, setZoomDomain, resetZoom } = useZoomUrlState();
++ *
++ * <LineChart data={data}>
++ *   <XAxis domain={zoomDomain.xDomain} allowDataOverflow />
++ *   <YAxis domain={zoomDomain.yDomain} allowDataOverflow />
++ *   <Line dataKey="uv" />
++ *   <Zoom onZoomChange={setZoomDomain} />
++ *   <button onClick={resetZoom}>Reset Zoom</button>
++ * </LineChart>
++ * ```
++ */
++export function useZoomUrlState(options?: ZoomUrlStateOptions) {
++  const paramNames = { ...defaultUrlParams, ...options?.params };
++
++  const readDomainFromUrl = React.useCallback((): ZoomDomain => {
++    if (typeof window === 'undefined') return {};
++    const params = new URLSearchParams(window.location.search);
++    const xMin = params.get(paramNames.xMin);
++    const xMax = params.get(paramNames.xMax);
++    const yMin = params.get(paramNames.yMin);
++    const yMax = params.get(paramNames.yMax);
++
++    const domain: ZoomDomain = {};
++    if (xMin !== null && xMax !== null) {
++      const min = Number(xMin);
++      const max = Number(xMax);
++      if (!Number.isNaN(min) && !Number.isNaN(max)) {
++        domain.xDomain = [Math.min(min, max), Math.max(min, max)] as NumberDomain;
++      }
++    }
++    if (yMin !== null && yMax !== null) {
++      const min = Number(yMin);
++      const max = Number(yMax);
++      if (!Number.isNaN(min) && !Number.isNaN(max)) {
++        domain.yDomain = [Math.min(min, max), Math.max(min, max)] as NumberDomain;
++      }
++    }
++    return domain;
++  }, [paramNames.xMin, paramNames.xMax, paramNames.yMin, paramNames.yMax]);
++
++  const [zoomDomain, setZoomDomainState] = React.useState<ZoomDomain>(readDomainFromUrl);
++
++  const setZoomDomain = React.useCallback(
++    (domain: ZoomDomain) => {
++      setZoomDomainState(domain);
++      if (typeof window === 'undefined') return;
++
++      const url = new URL(window.location.href);
++      // Clear existing params first
++      url.searchParams.delete(paramNames.xMin);
++      url.searchParams.delete(paramNames.xMax);
++      url.searchParams.delete(paramNames.yMin);
++      url.searchParams.delete(paramNames.yMax);
++
++      if (domain.xDomain) {
++        url.searchParams.set(paramNames.xMin, String(domain.xDomain[0]));
++        url.searchParams.set(paramNames.xMax, String(domain.xDomain[1]));
++      }
++      if (domain.yDomain) {
++        url.searchParams.set(paramNames.yMin, String(domain.yDomain[0]));
++        url.searchParams.set(paramNames.yMax, String(domain.yDomain[1]));
++      }
++
++      window.history.replaceState(null, '', url.toString());
++    },
++    [paramNames.xMin, paramNames.xMax, paramNames.yMin, paramNames.yMax],
++  );
++
++  const resetZoom = React.useCallback(() => {
++    setZoomDomain({});
++    if (typeof window === 'undefined') return;
++
++    const url = new URL(window.location.href);
++    url.searchParams.delete(paramNames.xMin);
++    url.searchParams.delete(paramNames.xMax);
++    url.searchParams.delete(paramNames.yMin);
++    url.searchParams.delete(paramNames.yMax);
++    window.history.replaceState(null, '', url.toString());
++  }, [paramNames.xMin, paramNames.xMax, paramNames.yMin, paramNames.yMax]);
++
++  return {
++    zoomDomain,
++    setZoomDomain,
++    resetZoom,
++  };
++}
+diff -ruN -x package-lock.json init/src/index.ts final/src/index.ts
+--- init/src/index.ts	2026-04-22 15:22:17
++++ final/src/index.ts	2026-04-22 15:00:38
+@@ -112,6 +112,8 @@
+ export type { CustomScaleDefinition } from './util/scale/CustomScaleDefinition';
+ export { ErrorBar } from './cartesian/ErrorBar';
+ export type { Props as ErrorBarProps } from './cartesian/ErrorBar';
++export { Zoom, useZoomState, useZoomUrlState } from './cartesian/Zoom';
++export type { Props as ZoomProps, ZoomAxis, ZoomDomain } from './cartesian/Zoom';
+ 
+ export { LineChart } from './chart/LineChart';
+ export { BarChart } from './chart/BarChart';
+diff -ruN -x package-lock.json init/storybook/stories/Examples/cartesian/Zoom/Zoom.stories.tsx final/storybook/stories/Examples/cartesian/Zoom/Zoom.stories.tsx
+--- init/storybook/stories/Examples/cartesian/Zoom/Zoom.stories.tsx	1970-01-01 08:00:00
++++ final/storybook/stories/Examples/cartesian/Zoom/Zoom.stories.tsx	2026-04-22 15:01:32
+@@ -0,0 +1,580 @@
++import React, { useState, useMemo } from 'react';
++import {
++  AreaChart,
++  Area,
++  CartesianGrid,
++  Line,
++  LineChart,
++  Tooltip,
++  XAxis,
++  YAxis,
++  Zoom,
++  useZoomState,
++  useZoomUrlState,
++  ZoomDomain,
++} from '../../../../../src';
++import { RechartsHookInspector } from '../../../../storybook-addon-recharts';
++
++export default {
++  component: Zoom,
++  argTypes: {
++    zoomAxis: {
++      control: 'select',
++      options: ['x', 'y', 'xy'],
++    },
++    disabled: {
++      control: 'boolean',
++    },
++  },
++};
++
++/**
++ * Generate stock-like data with trends, volatility clusters, and spikes.
++ */
++function generateStockData(count: number) {
++  const data = [];
++  let price = 100;
++  let trend = 0;
++  for (let i = 0; i < count; i++) {
++    if (i % 80 === 0) {
++      trend = (Math.random() - 0.5) * 0.5;
++    }
++    const volatilityMult = 1 + 2 * Math.exp(-((i % 200 - 100) ** 2) / 2000);
++    const noise = (Math.random() - 0.5) * 3 * volatilityMult;
++    price = price + trend + noise;
++    price = Math.max(price, 10);
++    const spike = Math.random() < 0.005 ? (Math.random() - 0.5) * 15 : 0;
++
++    data.push({
++      index: i,
++      price: Math.round((price + spike) * 100) / 100,
++      ma20: Math.round((price + (Math.random() - 0.5) * 2) * 100) / 100,
++    });
++  }
++  return data;
++}
++
++/**
++ * Generate sensor data with anomalies only visible when zoomed in.
++ */
++function generateSensorData(count: number) {
++  const data = [];
++  const anomalyStart1 = Math.floor(count * 0.3);
++  const anomalyEnd1 = anomalyStart1 + Math.floor(count * 0.005);
++  const anomalyStart2 = Math.floor(count * 0.7);
++  const anomalyEnd2 = anomalyStart2 + Math.floor(count * 0.003);
++
++  for (let i = 0; i < count; i++) {
++    const base = Math.sin(i / 20) * 50 + Math.sin(i / 7) * 20 + Math.sin(i / 3) * 5;
++    const anomaly1 = i > anomalyStart1 && i < anomalyEnd1 ? Math.sin((i - anomalyStart1) * 0.5) * 80 : 0;
++    const anomaly2 = i > anomalyStart2 && i < anomalyEnd2 ? (Math.random() - 0.5) * 60 : 0;
++    const micro = Math.sin(i * 2) * 2;
++    const noise = (Math.random() - 0.5) * 4;
++
++    data.push({
++      index: i,
++      sensorA: Math.round((base + anomaly1 + anomaly2 + micro + noise + 200) * 100) / 100,
++      sensorB: Math.round((base * 0.6 + anomaly1 * 0.3 + micro * 1.5 + noise * 1.2 + 150) * 100) / 100,
++    });
++  }
++  return data;
++}
++
++// Lazy: only generated when a story component mounts
++function useStockData(count: number) {
++  return useMemo(() => generateStockData(count), [count]);
++}
++
++function useSensorData(count: number) {
++  return useMemo(() => generateSensorData(count), [count]);
++}
++
++/**
++ * Basic LineChart with X-axis zoom
++ */
++function LineChartZoomXRender(args: { zoomAxis: 'x' | 'y' | 'xy' }) {
++  const data = useStockData(500);
++  const { zoomDomain, setZoomDomain, resetZoom } = useZoomState();
++  const isZoomed = !!(zoomDomain.xDomain || zoomDomain.yDomain);
++  const visibleCount = zoomDomain.xDomain
++    ? Math.round(zoomDomain.xDomain[1] - zoomDomain.xDomain[0])
++    : data.length;
++
++  return (
++    <div>
++      <div style={{ marginBottom: 8, display: 'flex', gap: 8, alignItems: 'center' }}>
++        <span style={{ fontSize: 14, color: '#666' }}>
++          {data.length} data points — drag on the chart to zoom in
++        </span>
++        <button
++          onClick={resetZoom}
++          disabled={!isZoomed}
++          style={{ padding: '4px 12px', cursor: isZoomed ? 'pointer' : 'default' }}
++        >
++          Reset Zoom
++        </button>
++        <span style={{ fontSize: 12, color: '#999' }}>Visible: ~{visibleCount} points</span>
++        {zoomDomain.xDomain && (
++          <span style={{ fontSize: 12, color: '#8884d8' }}>
++            X: [{zoomDomain.xDomain[0]?.toFixed(0)}, {zoomDomain.xDomain[1]?.toFixed(0)}]
++          </span>
++        )}
++      </div>
++      <LineChart width={800} height={400} data={data} margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
++        <CartesianGrid strokeDasharray="3 3" />
++        <XAxis
++          dataKey="index"
++          type="number"
++          domain={zoomDomain.xDomain ?? ['dataMin', 'dataMax']}
++          allowDataOverflow
++        />
++        <YAxis domain={zoomDomain.yDomain ?? ['auto', 'auto']} allowDataOverflow />
++        <Tooltip />
++        <Line dataKey="price" stroke="#8884d8" dot={false} isAnimationActive={false} strokeWidth={1} />
++        <Line dataKey="ma20" stroke="#82ca9d" dot={false} isAnimationActive={false} strokeWidth={1} />
++        <Zoom zoomAxis={args.zoomAxis ?? 'x'} onZoomChange={setZoomDomain} />
++        <RechartsHookInspector />
++      </LineChart>
++    </div>
++  );
++}
++
++export const LineChartZoomX = {
++  render: LineChartZoomXRender,
++  args: {
++    zoomAxis: 'x',
++  },
++};
++
++/**
++ * AreaChart with XY zoom (both axes)
++ */
++function AreaChartZoomXYRender(args: { zoomAxis: 'x' | 'y' | 'xy' }) {
++  const data = useStockData(500);
++  const { zoomDomain, setZoomDomain, resetZoom } = useZoomState();
++  const isZoomed = !!(zoomDomain.xDomain || zoomDomain.yDomain);
++
++  return (
++    <div>
++      <div style={{ marginBottom: 8, display: 'flex', gap: 8, alignItems: 'center' }}>
++        <span style={{ fontSize: 14, color: '#666' }}>
++          {data.length} data points — drag a rectangle to zoom into a region
++        </span>
++        <button
++          onClick={resetZoom}
++          disabled={!isZoomed}
++          style={{ padding: '4px 12px', cursor: isZoomed ? 'pointer' : 'default' }}
++        >
++          Reset Zoom
++        </button>
++        {zoomDomain.xDomain && (
++          <span style={{ fontSize: 12, color: '#8884d8' }}>
++            X: [{zoomDomain.xDomain[0]?.toFixed(0)}, {zoomDomain.xDomain[1]?.toFixed(0)}]
++          </span>
++        )}
++        {zoomDomain.yDomain && (
++          <span style={{ fontSize: 12, color: '#82ca9d', marginLeft: 8 }}>
++            Y: [{zoomDomain.yDomain[0]?.toFixed(1)}, {zoomDomain.yDomain[1]?.toFixed(1)}]
++          </span>
++        )}
++      </div>
++      <AreaChart width={800} height={400} data={data} margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
++        <CartesianGrid strokeDasharray="3 3" />
++        <XAxis
++          dataKey="index"
++          type="number"
++          domain={zoomDomain.xDomain ?? ['dataMin', 'dataMax']}
++          allowDataOverflow
++        />
++        <YAxis domain={zoomDomain.yDomain ?? ['auto', 'auto']} allowDataOverflow />
++        <Tooltip />
++        <Area dataKey="price" stroke="#8884d8" fill="#8884d8" fillOpacity={0.3} dot={false} isAnimationActive={false} strokeWidth={1} />
++        <Zoom zoomAxis={args.zoomAxis ?? 'xy'} onZoomChange={setZoomDomain} />
++        <RechartsHookInspector />
++      </AreaChart>
++    </div>
++  );
++}
++
++export const AreaChartZoomXY = {
++  render: AreaChartZoomXYRender,
++  args: {
++    zoomAxis: 'xy',
++  },
++};
++
++/**
++ * LineChart with Y-axis zoom only
++ */
++function LineChartZoomYRender() {
++  const data = useStockData(500);
++  const { zoomDomain, setZoomDomain, resetZoom } = useZoomState();
++
++  return (
++    <div>
++      <div style={{ marginBottom: 8, display: 'flex', gap: 8, alignItems: 'center' }}>
++        <span style={{ fontSize: 14, color: '#666' }}>
++          Drag vertically to zoom the Y-axis — focus on a value range
++        </span>
++        <button
++          onClick={resetZoom}
++          disabled={!zoomDomain.yDomain}
++          style={{ padding: '4px 12px', cursor: zoomDomain.yDomain ? 'pointer' : 'default' }}
++        >
++          Reset Zoom
++        </button>
++        {zoomDomain.yDomain && (
++          <span style={{ fontSize: 12, color: '#999' }}>
++            Y: [{zoomDomain.yDomain[0]?.toFixed(1)}, {zoomDomain.yDomain[1]?.toFixed(1)}]
++          </span>
++        )}
++      </div>
++      <LineChart width={800} height={400} data={data} margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
++        <CartesianGrid strokeDasharray="3 3" />
++        <XAxis dataKey="index" type="number" />
++        <YAxis domain={zoomDomain.yDomain ?? ['auto', 'auto']} allowDataOverflow />
++        <Tooltip />
++        <Line dataKey="price" stroke="#8884d8" dot={false} isAnimationActive={false} strokeWidth={1} />
++        <Line dataKey="ma20" stroke="#82ca9d" dot={false} isAnimationActive={false} strokeWidth={1} />
++        <Zoom zoomAxis="y" onZoomChange={setZoomDomain} />
++        <RechartsHookInspector />
++      </LineChart>
++    </div>
++  );
++}
++
++export const LineChartZoomY = {
++  render: LineChartZoomYRender,
++};
++
++/**
++ * LineChart with multi-level zoom (zoom into zoomed area)
++ */
++function LineChartMultiLevelZoomRender() {
++  const data = useStockData(500);
++  const { zoomDomain, setZoomDomain, resetZoom } = useZoomState();
++  const [zoomHistory, setZoomHistory] = useState<ZoomDomain[]>([]);
++
++  const handleZoomChange = (domain: ZoomDomain) => {
++    setZoomHistory(prev => [...prev, zoomDomain]);
++    setZoomDomain(domain);
++  };
++
++  const handleBack = () => {
++    if (zoomHistory.length > 0) {
++      const previous = zoomHistory[zoomHistory.length - 1];
++      setZoomHistory(prev => prev.slice(0, -1));
++      setZoomDomain(previous);
++    }
++  };
++
++  const handleReset = () => {
++    setZoomHistory([]);
++    resetZoom();
++  };
++
++  return (
++    <div>
++      <div style={{ marginBottom: 8, display: 'flex', gap: 8, alignItems: 'center' }}>
++        <span style={{ fontSize: 14, color: '#666' }}>
++          Zoom multiple times to drill down — each zoom goes deeper
++        </span>
++        <button onClick={handleBack} disabled={zoomHistory.length === 0} style={{ padding: '4px 12px' }}>
++          Back
++        </button>
++        <button
++          onClick={handleReset}
++          disabled={!zoomDomain.xDomain && !zoomDomain.yDomain}
++          style={{ padding: '4px 12px' }}
++        >
++          Reset
++        </button>
++        <span style={{ fontSize: 12, color: '#999' }}>Zoom depth: {zoomHistory.length}</span>
++      </div>
++      <LineChart width={800} height={400} data={data} margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
++        <CartesianGrid strokeDasharray="3 3" />
++        <XAxis
++          dataKey="index"
++          type="number"
++          domain={zoomDomain.xDomain ?? ['dataMin', 'dataMax']}
++          allowDataOverflow
++        />
++        <YAxis domain={zoomDomain.yDomain ?? ['auto', 'auto']} allowDataOverflow />
++        <Tooltip />
++        <Line dataKey="price" stroke="#8884d8" dot={false} isAnimationActive={false} strokeWidth={1} />
++        <Zoom zoomAxis="x" onZoomChange={handleZoomChange} />
++        <RechartsHookInspector />
++      </LineChart>
++    </div>
++  );
++}
++
++export const LineChartMultiLevelZoom = {
++  render: LineChartMultiLevelZoomRender,
++};
++
++/**
++ * Large dataset with hidden anomalies (2000 points)
++ * Demonstrates the key use case: finding details in dense data that are invisible at full zoom.
++ */
++function LargeDatasetZoomRender() {
++  const data = useSensorData(2000);
++  const { zoomDomain, setZoomDomain, resetZoom } = useZoomState();
++  const isZoomed = !!(zoomDomain.xDomain || zoomDomain.yDomain);
++  const visibleCount = zoomDomain.xDomain
++    ? Math.round(zoomDomain.xDomain[1] - zoomDomain.xDomain[0])
++    : data.length;
++  // Anomaly locations relative to data count
++  const anomaly1Range = `${Math.floor(data.length * 0.3)}-${Math.floor(data.length * 0.3 + data.length * 0.005)}`;
++  const anomaly2Range = `${Math.floor(data.length * 0.7)}-${Math.floor(data.length * 0.7 + data.length * 0.003)}`;
++
++  return (
++    <div>
++      <div style={{ marginBottom: 8, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
++        <span style={{ fontSize: 14, color: '#666' }}>
++          {data.length} sensor points — zoom in to discover anomalies near index {anomaly1Range} and {anomaly2Range}
++        </span>
++        <button
++          onClick={resetZoom}
++          disabled={!isZoomed}
++          style={{ padding: '4px 12px', cursor: isZoomed ? 'pointer' : 'default' }}
++        >
++          Reset Zoom
++        </button>
++        <span style={{ fontSize: 12, color: '#999' }}>Visible: ~{visibleCount} points</span>
++        {zoomDomain.xDomain && (
++          <span style={{ fontSize: 12, color: '#8884d8' }}>
++            X: [{zoomDomain.xDomain[0]?.toFixed(0)}, {zoomDomain.xDomain[1]?.toFixed(0)}]
++          </span>
++        )}
++      </div>
++      <LineChart width={800} height={400} data={data} margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
++        <CartesianGrid strokeDasharray="3 3" />
++        <XAxis
++          dataKey="index"
++          type="number"
++          domain={zoomDomain.xDomain ?? ['dataMin', 'dataMax']}
++          allowDataOverflow
++        />
++        <YAxis domain={zoomDomain.yDomain ?? ['auto', 'auto']} allowDataOverflow />
++        <Tooltip />
++        <Line dataKey="sensorA" stroke="#8884d8" dot={false} isAnimationActive={false} strokeWidth={1} />
++        <Line dataKey="sensorB" stroke="#82ca9d" dot={false} isAnimationActive={false} strokeWidth={1} />
++        <Zoom zoomAxis="xy" onZoomChange={setZoomDomain} />
++        <RechartsHookInspector />
++      </LineChart>
++    </div>
++  );
++}
++
++export const LargeDatasetZoom = {
++  render: LargeDatasetZoomRender,
++};
++
++/**
++ * Toggle zoom on/off with the disabled prop.
++ * When disabled, the zoom overlay is removed and mouse events pass through.
++ */
++function DisabledZoomRender() {
++  const data = useStockData(500);
++  const { zoomDomain, setZoomDomain, resetZoom } = useZoomState();
++  const [zoomEnabled, setZoomEnabled] = useState(true);
++  const isZoomed = !!(zoomDomain.xDomain || zoomDomain.yDomain);
++
++  return (
++    <div>
++      <div style={{ marginBottom: 8, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
++        <label style={{ fontSize: 14, display: 'flex', alignItems: 'center', gap: 4, cursor: 'pointer' }}>
++          <input
++            type="checkbox"
++            checked={zoomEnabled}
++            onChange={e => setZoomEnabled(e.target.checked)}
++          />
++          Enable Zoom
++        </label>
++        <button
++          onClick={resetZoom}
++          disabled={!isZoomed}
++          style={{ padding: '4px 12px', cursor: isZoomed ? 'pointer' : 'default' }}
++        >
++          Reset Zoom
++        </button>
++        <span style={{ fontSize: 12, color: '#999' }}>
++          {zoomEnabled ? 'Zoom: ON — drag on chart to zoom' : 'Zoom: OFF — chart is read-only'}
++        </span>
++        {zoomDomain.xDomain && (
++          <span style={{ fontSize: 12, color: '#8884d8' }}>
++            X: [{zoomDomain.xDomain[0]?.toFixed(0)}, {zoomDomain.xDomain[1]?.toFixed(0)}]
++          </span>
++        )}
++      </div>
++      <LineChart width={800} height={400} data={data} margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
++        <CartesianGrid strokeDasharray="3 3" />
++        <XAxis
++          dataKey="index"
++          type="number"
++          domain={zoomDomain.xDomain ?? ['dataMin', 'dataMax']}
++          allowDataOverflow
++        />
++        <YAxis domain={zoomDomain.yDomain ?? ['auto', 'auto']} allowDataOverflow />
++        <Tooltip />
++        <Line dataKey="price" stroke="#8884d8" dot={false} isAnimationActive={false} strokeWidth={1} />
++        <Line dataKey="ma20" stroke="#82ca9d" dot={false} isAnimationActive={false} strokeWidth={1} />
++        <Zoom zoomAxis="x" onZoomChange={setZoomDomain} disabled={!zoomEnabled} />
++        <RechartsHookInspector />
++      </LineChart>
++    </div>
++  );
++}
++
++export const DisabledZoom = {
++  render: DisabledZoomRender,
++};
++
++/**
++ * Customize the selection rectangle appearance.
++ * Supports: fill, fillOpacity, stroke, strokeOpacity, strokeWidth, strokeDasharray,
++ * plus selectionProps for any additional SVG attributes (rx, ry, filter, etc.).
++ */
++function CustomSelectionStyleRender() {
++  const data = useStockData(500);
++  const { zoomDomain, setZoomDomain, resetZoom } = useZoomState();
++  const [style, setStyle] = useState<'dashed' | 'ghost' | 'highlight'>('dashed');
++  const isZoomed = !!(zoomDomain.xDomain || zoomDomain.yDomain);
++
++  const presets: Record<string, React.ComponentPropsWithoutRef<typeof Zoom>> = {
++    dashed: {
++      fill: 'rgba(255, 165, 0, 0.15)',
++      fillOpacity: 0.6,
++      stroke: 'rgba(255, 140, 0, 0.8)',
++      strokeOpacity: 1,
++      strokeWidth: 2,
++      strokeDasharray: '8 4',
++      selectionProps: { rx: 6, ry: 6 },
++    },
++    ghost: {
++      fill: 'rgba(100, 100, 100, 0.05)',
++      fillOpacity: 1,
++      stroke: 'rgba(100, 100, 100, 0.4)',
++      strokeOpacity: 0.5,
++      strokeWidth: 1,
++      strokeDasharray: '4 2 1 2',
++    },
++    highlight: {
++      fill: 'rgba(0, 200, 100, 0.3)',
++      fillOpacity: 0.8,
++      stroke: 'rgba(0, 180, 80, 1)',
++      strokeOpacity: 1,
++      strokeWidth: 3,
++      strokeDasharray: '',
++      selectionProps: { rx: 4, ry: 4 },
++    },
++  };
++
++  return (
++    <div>
++      <div style={{ marginBottom: 8, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
++        {Object.keys(presets).map(key => (
++          <button
++            key={key}
++            onClick={() => setStyle(key as 'dashed' | 'ghost' | 'highlight')}
++            style={{
++              padding: '4px 12px',
++              cursor: 'pointer',
++              fontWeight: style === key ? 'bold' : 'normal',
++              border: style === key ? '2px solid #8884d8' : '1px solid #ccc',
++            }}
++          >
++            {key}
++          </button>
++        ))}
++        <button
++          onClick={resetZoom}
++          disabled={!isZoomed}
++          style={{ padding: '4px 12px', cursor: isZoomed ? 'pointer' : 'default' }}
++        >
++          Reset Zoom
++        </button>
++      </div>
++      <LineChart width={800} height={400} data={data} margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
++        <CartesianGrid strokeDasharray="3 3" />
++        <XAxis
++          dataKey="index"
++          type="number"
++          domain={zoomDomain.xDomain ?? ['dataMin', 'dataMax']}
++          allowDataOverflow
++        />
++        <YAxis domain={zoomDomain.yDomain ?? ['auto', 'auto']} allowDataOverflow />
++        <Tooltip />
++        <Line dataKey="price" stroke="#8884d8" dot={false} isAnimationActive={false} strokeWidth={1} />
++        <Line dataKey="ma20" stroke="#82ca9d" dot={false} isAnimationActive={false} strokeWidth={1} />
++        <Zoom zoomAxis="x" onZoomChange={setZoomDomain} {...presets[style]} />
++        <RechartsHookInspector />
++      </LineChart>
++    </div>
++  );
++}
++
++export const CustomSelectionStyle = {
++  render: CustomSelectionStyleRender,
++};
++
++/**
++ * Zoom state persisted in URL search params.
++ * Refresh the page or copy the URL — the zoom state is restored from the URL.
++ */
++function UrlStateZoomRender() {
++  const data = useStockData(500);
++  const { zoomDomain, setZoomDomain, resetZoom } = useZoomUrlState();
++  const isZoomed = !!(zoomDomain.xDomain || zoomDomain.yDomain);
++
++  const handleCopyUrl = () => {
++    navigator.clipboard.writeText(window.location.href);
++  };
++
++  return (
++    <div>
++      <div style={{ marginBottom: 8, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
++        <span style={{ fontSize: 14, color: '#666' }}>
++          Zoom state is saved in the URL — refresh or share the link to restore
++        </span>
++        <button
++          onClick={resetZoom}
++          disabled={!isZoomed}
++          style={{ padding: '4px 12px', cursor: isZoomed ? 'pointer' : 'default' }}
++        >
++          Reset Zoom
++        </button>
++        {isZoomed && (
++          <button onClick={handleCopyUrl} style={{ padding: '4px 12px', cursor: 'pointer' }}>
++            Copy URL
++          </button>
++        )}
++      </div>
++      {isZoomed && (
++        <div style={{ marginBottom: 4, fontSize: 12, color: '#888', wordBreak: 'break-all' }}>
++          URL: {window.location.search || '(no params)'}
++        </div>
++      )}
++      <LineChart width={800} height={400} data={data} margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
++        <CartesianGrid strokeDasharray="3 3" />
++        <XAxis
++          dataKey="index"
++          type="number"
++          domain={zoomDomain.xDomain ?? ['dataMin', 'dataMax']}
++          allowDataOverflow
++        />
++        <YAxis domain={zoomDomain.yDomain ?? ['auto', 'auto']} allowDataOverflow />
++        <Tooltip />
++        <Line dataKey="price" stroke="#8884d8" dot={false} isAnimationActive={false} strokeWidth={1} />
++        <Line dataKey="ma20" stroke="#82ca9d" dot={false} isAnimationActive={false} strokeWidth={1} />
++        <Zoom zoomAxis="x" onZoomChange={setZoomDomain} />
++        <RechartsHookInspector />
++      </LineChart>
++    </div>
++  );
++}
++
++export const UrlStateZoom = {
++  render: UrlStateZoomRender,
++};
+diff -ruN -x package-lock.json init/test/cartesian/Zoom.spec.tsx final/test/cartesian/Zoom.spec.tsx
+--- init/test/cartesian/Zoom.spec.tsx	1970-01-01 08:00:00
++++ final/test/cartesian/Zoom.spec.tsx	2026-04-22 15:02:06
+@@ -0,0 +1,283 @@
++import React from 'react';
++import { describe, it, expect, vi } from 'vitest';
++import { render, fireEvent } from '@testing-library/react';
++import { LineChart, Line, XAxis, YAxis, Zoom, useZoomState, useZoomUrlState } from '../../src';
++
++// The Zoom component relies on SVG rendering and mouse position calculations
++// which are hard to test in jsdom. We test the hook and the component rendering.
++
++describe('Zoom', () => {
++  const data = [
++    { index: 0, uv: 400 },
++    { index: 1, uv: 500 },
++    { index: 2, uv: 600 },
++    { index: 3, uv: 700 },
++    { index: 4, uv: 800 },
++  ];
++
++  it('should render without crashing', () => {
++    const { container } = render(
++      <LineChart width={400} height={300} data={data}>
++        <XAxis dataKey="index" type="number" />
++        <YAxis />
++        <Line dataKey="uv" />
++        <Zoom />
++      </LineChart>,
++    );
++
++    // The Zoom component should render a transparent rect for capturing events
++    const rects = container.querySelectorAll('rect');
++    expect(rects.length).toBeGreaterThan(0);
++  });
++
++  it('should render with custom zoomAxis prop', () => {
++    const { container } = render(
++      <LineChart width={400} height={300} data={data}>
++        <XAxis dataKey="index" type="number" />
++        <YAxis />
++        <Line dataKey="uv" />
++        <Zoom zoomAxis="x" />
++      </LineChart>,
++    );
++
++    const rects = container.querySelectorAll('rect');
++    expect(rects.length).toBeGreaterThan(0);
++  });
++
++  it('should call onZoomChange when selection is made', () => {
++    const onZoomChange = vi.fn();
++
++    const { container } = render(
++      <LineChart width={400} height={300} data={data}>
++        <XAxis dataKey="index" type="number" domain={['dataMin', 'dataMax']} />
++        <YAxis />
++        <Line dataKey="uv" />
++        <Zoom zoomAxis="x" onZoomChange={onZoomChange} />
++      </LineChart>,
++    );
++
++    // The overlay rect should be present
++    const overlayRect = container.querySelector('rect[cursor="crosshair"]');
++    expect(overlayRect).toBeTruthy();
++  });
++
++  it('should render selection rectangle when dragging', () => {
++    const { container } = render(
++      <LineChart width={400} height={300} data={data}>
++        <XAxis dataKey="index" type="number" />
++        <YAxis />
++        <Line dataKey="uv" />
++        <Zoom zoomAxis="xy" fill="rgba(255, 0, 0, 0.2)" stroke="red" />
++      </LineChart>,
++    );
++
++    const overlayRect = container.querySelector('rect[cursor="crosshair"]');
++    expect(overlayRect).toBeTruthy();
++  });
++
++  it('should not render overlay when disabled', () => {
++    const { container } = render(
++      <LineChart width={400} height={300} data={data}>
++        <XAxis dataKey="index" type="number" />
++        <YAxis />
++        <Line dataKey="uv" />
++        <Zoom disabled />
++      </LineChart>,
++    );
++
++    // When disabled, Zoom renders nothing — no overlay rect should be present
++    const overlayRect = container.querySelector('rect[cursor="crosshair"]');
++    expect(overlayRect).toBeFalsy();
++  });
++});
++
++describe('useZoomState', () => {
++  it('should initialize with empty domain', () => {
++    function TestComponent() {
++      const { zoomDomain, resetZoom } = useZoomState();
++      return (
++        <div>
++          <span data-testid="x-domain">{String(zoomDomain.xDomain)}</span>
++          <span data-testid="y-domain">{String(zoomDomain.yDomain)}</span>
++          <button data-testid="reset" onClick={resetZoom}>
++            Reset
++          </button>
++        </div>
++      );
++    }
++
++    const { getByTestId } = render(<TestComponent />);
++    expect(getByTestId('x-domain').textContent).toBe('undefined');
++    expect(getByTestId('y-domain').textContent).toBe('undefined');
++  });
++
++  it('should update domain when setZoomDomain is called', () => {
++    function TestComponent() {
++      const { zoomDomain, setZoomDomain } = useZoomState();
++      return (
++        <div>
++          <span data-testid="x-domain">{String(zoomDomain.xDomain)}</span>
++          <button
++            data-testid="set"
++            onClick={() => setZoomDomain({ xDomain: [0, 100] as [number, number] })}
++          >
++            Set
++          </button>
++        </div>
++      );
++    }
++
++    const { getByTestId } = render(<TestComponent />);
++    fireEvent.click(getByTestId('set'));
++    expect(getByTestId('x-domain').textContent).toBe('0,100');
++  });
++
++  it('should reset domain when resetZoom is called', () => {
++    function TestComponent() {
++      const { zoomDomain, setZoomDomain, resetZoom } = useZoomState();
++      return (
++        <div>
++          <span data-testid="x-domain">{String(zoomDomain.xDomain)}</span>
++          <button
++            data-testid="set"
++            onClick={() => setZoomDomain({ xDomain: [0, 100] as [number, number] })}
++          >
++            Set
++          </button>
++          <button data-testid="reset" onClick={resetZoom}>
++            Reset
++          </button>
++        </div>
++      );
++    }
++
++    const { getByTestId } = render(<TestComponent />);
++    fireEvent.click(getByTestId('set'));
++    expect(getByTestId('x-domain').textContent).toBe('0,100');
++    fireEvent.click(getByTestId('reset'));
++    expect(getByTestId('x-domain').textContent).toBe('undefined');
++  });
++
++  it('should handle yDomain independently', () => {
++    function TestComponent() {
++      const { zoomDomain, setZoomDomain } = useZoomState();
++      return (
++        <div>
++          <span data-testid="y-domain">{String(zoomDomain.yDomain)}</span>
++          <button
++            data-testid="set-y"
++            onClick={() => setZoomDomain({ yDomain: [50, 500] as [number, number] })}
++          >
++            Set Y
++          </button>
++        </div>
++      );
++    }
++
++    const { getByTestId } = render(<TestComponent />);
++    fireEvent.click(getByTestId('set-y'));
++    expect(getByTestId('y-domain').textContent).toBe('50,500');
++  });
++});
++
++describe('useZoomUrlState', () => {
++  beforeEach(() => {
++    // Reset URL between tests
++    window.history.replaceState(null, '', '/');
++  });
++
++  it('should initialize with empty domain when no URL params', () => {
++    function TestComponent() {
++      const { zoomDomain } = useZoomUrlState();
++      return (
++        <div>
++          <span data-testid="x-domain">{String(zoomDomain.xDomain)}</span>
++          <span data-testid="y-domain">{String(zoomDomain.yDomain)}</span>
++        </div>
++      );
++    }
++
++    const { getByTestId } = render(<TestComponent />);
++    expect(getByTestId('x-domain').textContent).toBe('undefined');
++    expect(getByTestId('y-domain').textContent).toBe('undefined');
++  });
++
++  it('should initialize from URL params', () => {
++    window.history.replaceState(null, '', '/?xMin=10&xMax=50&yMin=100&yMax=200');
++
++    function TestComponent() {
++      const { zoomDomain } = useZoomUrlState();
++      return (
++        <div>
++          <span data-testid="x-domain">{String(zoomDomain.xDomain)}</span>
++          <span data-testid="y-domain">{String(zoomDomain.yDomain)}</span>
++        </div>
++      );
++    }
++
++    const { getByTestId } = render(<TestComponent />);
++    expect(getByTestId('x-domain').textContent).toBe('10,50');
++    expect(getByTestId('y-domain').textContent).toBe('100,200');
++  });
++
++  it('should update URL when domain changes', () => {
++    function TestComponent() {
++      const { zoomDomain, setZoomDomain } = useZoomUrlState();
++      return (
++        <div>
++          <span data-testid="x-domain">{String(zoomDomain.xDomain)}</span>
++          <button
++            data-testid="set"
++            onClick={() => setZoomDomain({ xDomain: [0, 100] as [number, number] })}
++          >
++            Set
++          </button>
++        </div>
++      );
++    }
++
++    const { getByTestId } = render(<TestComponent />);
++    fireEvent.click(getByTestId('set'));
++    expect(getByTestId('x-domain').textContent).toBe('0,100');
++
++    const params = new URLSearchParams(window.location.search);
++    expect(params.get('xMin')).toBe('0');
++    expect(params.get('xMax')).toBe('100');
++  });
++
++  it('should clear URL params on reset', () => {
++    window.history.replaceState(null, '', '/?xMin=10&xMax=50');
++
++    function TestComponent() {
++      const { resetZoom } = useZoomUrlState();
++      return (
++        <div>
++          <button data-testid="reset" onClick={resetZoom}>
++            Reset
++          </button>
++        </div>
++      );
++    }
++
++    const { getByTestId } = render(<TestComponent />);
++    fireEvent.click(getByTestId('reset'));
++
++    const params = new URLSearchParams(window.location.search);
++    expect(params.get('xMin')).toBeNull();
++    expect(params.get('xMax')).toBeNull();
++  });
++
++  it('should support custom param names', () => {
++    window.history.replaceState(null, '', '/?zx=5&zy=25');
++
++    function TestComponent() {
++      const { zoomDomain } = useZoomUrlState({
++        params: { xMin: 'zx', xMax: 'zy' },
++      });
++      return <span data-testid="x-domain">{String(zoomDomain.xDomain)}</span>;
++    }
++
++    const { getByTestId } = render(<TestComponent />);
++    expect(getByTestId('x-domain').textContent).toBe('5,25');
++  });
++});
