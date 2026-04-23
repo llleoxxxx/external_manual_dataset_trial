@@ -1,0 +1,10 @@
+name: recharts-gauge
+channels:
+  - conda-forge
+  - defaults
+dependencies:
+  - python=3.11
+  - nodejs=20
+  - pip
+  - pip:
+    - pyyaml
