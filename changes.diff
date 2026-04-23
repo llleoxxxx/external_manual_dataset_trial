@@ -1,0 +1,1215 @@
+diff -ruN --exclude=.source --exclude=next-env.d.ts ./case_collection_issue_output/init/apps/www/config/docs.ts ./case_collection_issue_output/final/apps/www/config/docs.ts
+--- ./case_collection_issue_output/init/apps/www/config/docs.ts	2026-04-21 21:35:26
++++ ./case_collection_issue_output/final/apps/www/config/docs.ts	2026-04-23 14:45:51
+@@ -562,6 +562,12 @@
+           items: [],
+           label: "New",
+         },
++        {
++          title: "Aurora Gradient Background",
++          href: `/docs/components/aurora-gradient-background`,
++          items: [],
++          label: "",
++        },
+       ],
+     },
+     {
+diff -ruN --exclude=.source --exclude=next-env.d.ts ./case_collection_issue_output/init/apps/www/content/docs/components/aurora-gradient-background.mdx ./case_collection_issue_output/final/apps/www/content/docs/components/aurora-gradient-background.mdx
+--- ./case_collection_issue_output/init/apps/www/content/docs/components/aurora-gradient-background.mdx	1970-01-01 08:00:00
++++ ./case_collection_issue_output/final/apps/www/content/docs/components/aurora-gradient-background.mdx	2026-04-23 14:36:31
+@@ -0,0 +1,76 @@
++---
++title: Aurora Gradient Background
++date: 2025-04-23
++description: A soft aurora gradient background with slowly flowing color blobs, perfect for hero sections and landing pages.
++author: magicui
++published: true
++---
++
++<ComponentPreview name="aurora-gradient-background-demo" />
++
++## Installation
++
++<Tabs defaultValue="cli">
++
++<TabsList>
++  <TabsTrigger value="cli">CLI</TabsTrigger>
++  <TabsTrigger value="manual">Manual</TabsTrigger>
++</TabsList>
++<TabsContent value="cli">
++
++```bash
++npx shadcn@latest add @magicui/aurora-gradient-background
++```
++
++</TabsContent>
++
++<TabsContent value="manual">
++
++<Steps>
++
++<Step>Copy and paste the following code into your project.</Step>
++
++<ComponentSource name="aurora-gradient-background" />
++
++<Step>Update the import paths to match your project setup.</Step>
++
++</Steps>
++
++</TabsContent>
++
++</Tabs>
++
++## Usage
++
++```tsx showLineNumbers
++import { AuroraGradientBackground } from "@/components/ui/aurora-gradient-background"
++```
++
++```tsx showLineNumbers
++<AuroraGradientBackground>
++  <div className="flex h-[500px] flex-col items-center justify-center gap-4 text-center">
++    <h2 className="text-4xl font-bold text-white">Build the Future</h2>
++    <p className="max-w-md text-lg text-white/70">
++      Ship beautiful products faster.
++    </p>
++  </div>
++</AuroraGradientBackground>
++```
++
++## Examples
++
++### Interactive Controls
++
++<ComponentPreview name="aurora-gradient-background-demo-2" />
++
++## Props
++
++| Prop         | Type        | Default                                        | Description                                             |
++| ------------ | ----------- | ---------------------------------------------- | ------------------------------------------------------- |
++| `children`   | `ReactNode` | `-`                                            | Content placed on top of the aurora background          |
++| `colors`     | `string[]`  | `["#6366f1", "#a855f7", "#ec4899", "#06b6d4"]` | Array of colors used for the aurora gradient blobs      |
++| `speed`      | `number`    | `1`                                            | Animation speed multiplier (2 is twice as fast)         |
++| `opacity`    | `number`    | `0.6`                                          | Opacity of the entire aurora layer (0-1)                |
++| `blur`       | `number`    | `0`                                            | CSS blur in px applied to the aurora layer              |
++| `intensity`  | `number`    | `1`                                            | Color intensity multiplier, controls glow strength (0-2) |
++| `className`  | `string`    | `-`                                            | Additional class names for the container                |
+diff -ruN --exclude=.source --exclude=next-env.d.ts ./case_collection_issue_output/init/apps/www/package.json ./case_collection_issue_output/final/apps/www/package.json
+--- ./case_collection_issue_output/init/apps/www/package.json	2026-04-21 21:35:26
++++ ./case_collection_issue_output/final/apps/www/package.json	2026-04-23 14:45:51
+@@ -6,7 +6,7 @@
+   "scripts": {
+     "preinstall": "npx only-allow pnpm",
+     "postinstall": "fumadocs-mdx",
+-    "dev": "next dev",
++    "dev": "next dev --turbo",
+     "registry-deps:check": "npx tsx ./scripts/sync-example-registry-dependencies.mts --check",
+     "registry-deps:fix": "npx tsx ./scripts/sync-example-registry-dependencies.mts --fix",
+     "prebuild": "pnpm build:registry",
+diff -ruN --exclude=.source --exclude=next-env.d.ts ./case_collection_issue_output/init/apps/www/public/llms-full.txt ./case_collection_issue_output/final/apps/www/public/llms-full.txt
+--- ./case_collection_issue_output/init/apps/www/public/llms-full.txt	2026-04-21 21:35:26
++++ ./case_collection_issue_output/final/apps/www/public/llms-full.txt	2026-04-23 14:45:51
+@@ -3182,6 +3182,364 @@
+ 
+ 
+ 
++===== COMPONENT: aurora-gradient-background =====
++Title: Aurora Gradient Background
++Description: A soft aurora gradient background with slowly flowing color blobs, perfect for hero sections and landing pages.
++
++--- file: magicui/aurora-gradient-background.tsx ---
++"use client"
++
++import React, {
++  CSSProperties,
++  HTMLAttributes,
++  useCallback,
++  useEffect,
++  useRef,
++} from "react"
++
++import { cn } from "@/lib/utils"
++
++interface AuroraGradientBackgroundProps extends HTMLAttributes<HTMLDivElement> {
++  children: React.ReactNode
++  colors?: string[]
++  speed?: number
++  opacity?: number
++  blur?: number
++  intensity?: number
++}
++
++const DEFAULT_COLORS = ["#6366f1", "#a855f7", "#ec4899", "#06b6d4"]
++
++interface BlobState {
++  xPct: number
++  yPct: number
++  radiusPct: number
++  phaseX: number
++  phaseY: number
++  freqX: number
++  freqY: number
++  driftX: number
++  driftY: number
++  color: string
++}
++
++function initBlobs(colors: string[]): BlobState[] {
++  const configs = [
++    {
++      xPct: 0.2,
++      yPct: 0.2,
++      radiusPct: 0.5,
++      freqX: 0.3,
++      freqY: 0.22,
++      driftX: 0.1,
++      driftY: 0.08,
++    },
++    {
++      xPct: 0.8,
++      yPct: 0.25,
++      radiusPct: 0.45,
++      freqX: 0.25,
++      freqY: 0.28,
++      driftX: -0.08,
++      driftY: 0.06,
++    },
++    {
++      xPct: 0.5,
++      yPct: 0.55,
++      radiusPct: 0.55,
++      freqX: 0.27,
++      freqY: 0.18,
++      driftX: 0.07,
++      driftY: -0.05,
++    },
++    {
++      xPct: 0.15,
++      yPct: 0.65,
++      radiusPct: 0.4,
++      freqX: 0.32,
++      freqY: 0.25,
++      driftX: -0.06,
++      driftY: 0.09,
++    },
++    {
++      xPct: 0.85,
++      yPct: 0.75,
++      radiusPct: 0.38,
++      freqX: 0.2,
++      freqY: 0.3,
++      driftX: 0.06,
++      driftY: -0.07,
++    },
++  ]
++  return configs.map((c, i) => ({
++    ...c,
++    phaseX: Math.random() * Math.PI * 2,
++    phaseY: Math.random() * Math.PI * 2,
++    color: colors[i % colors.length],
++  }))
++}
++
++const SCALE = 0.5
++const FPS = 24
++const FRAME_MS = 1000 / FPS
++
++function hexToRgb(hex: string): [number, number, number] {
++  const h = hex.replace("#", "")
++  return [
++    Number.parseInt(h.slice(0, 2), 16),
++    Number.parseInt(h.slice(2, 4), 16),
++    Number.parseInt(h.slice(4, 6), 16),
++  ]
++}
++
++export const AuroraGradientBackground: React.FC<
++  AuroraGradientBackgroundProps
++> = ({
++  children,
++  colors = DEFAULT_COLORS,
++  speed = 1,
++  opacity = 0.6,
++  blur = 0,
++  intensity = 1,
++  className,
++  ...props
++}) => {
++  const canvasRef = useRef<HTMLCanvasElement>(null)
++  const rafRef = useRef(0)
++  const lastFrameRef = useRef(0)
++  const blobsRef = useRef<BlobState[]>([])
++  const sizeRef = useRef({ w: 0, h: 0 })
++
++  const draw = useCallback(
++    (ctx: CanvasRenderingContext2D, w: number, h: number, t: number) => {
++      ctx.clearRect(0, 0, w, h)
++
++      for (const blob of blobsRef.current) {
++        const bx =
++          (blob.xPct +
++            Math.sin(t * blob.freqX * speed + blob.phaseX) * blob.driftX) *
++          w
++        const by =
++          (blob.yPct +
++            Math.cos(t * blob.freqY * speed + blob.phaseY) * blob.driftY) *
++          h
++        const r = blob.radiusPct * Math.max(w, h)
++
++        const [cr, cg, cb] = hexToRgb(blob.color)
++        const a = intensity
++        const grad = ctx.createRadialGradient(bx, by, 0, bx, by, r)
++        grad.addColorStop(0, `rgba(${cr},${cg},${cb},${(0.9 * a).toFixed(2)})`)
++        grad.addColorStop(
++          0.3,
++          `rgba(${cr},${cg},${cb},${(0.4 * a).toFixed(2)})`
++        )
++        grad.addColorStop(
++          0.6,
++          `rgba(${cr},${cg},${cb},${(0.1 * a).toFixed(2)})`
++        )
++        grad.addColorStop(1, `rgba(${cr},${cg},${cb},0)`)
++
++        ctx.fillStyle = grad
++        ctx.beginPath()
++        ctx.arc(bx, by, r, 0, Math.PI * 2)
++        ctx.fill()
++      }
++    },
++    [speed, intensity]
++  )
++
++  useEffect(() => {
++    const canvas = canvasRef.current
++    if (!canvas) return
++
++    blobsRef.current = initBlobs(colors)
++
++    const resize = () => {
++      const parent = canvas.parentElement
++      if (!parent) return
++      canvas.width = Math.max(1, Math.round(parent.clientWidth * SCALE))
++      canvas.height = Math.max(1, Math.round(parent.clientHeight * SCALE))
++      sizeRef.current = { w: canvas.width, h: canvas.height }
++    }
++
++    resize()
++    const ro = new ResizeObserver(resize)
++    ro.observe(canvas.parentElement!)
++
++    const loop = (now: number) => {
++      if (now - lastFrameRef.current >= FRAME_MS) {
++        lastFrameRef.current = now
++        const ctx = canvas.getContext("2d")
++        if (ctx) {
++          draw(ctx, sizeRef.current.w, sizeRef.current.h, now / 1000)
++        }
++      }
++      rafRef.current = requestAnimationFrame(loop)
++    }
++
++    rafRef.current = requestAnimationFrame(loop)
++
++    return () => {
++      cancelAnimationFrame(rafRef.current)
++      ro.disconnect()
++    }
++  }, [colors, draw])
++
++  const canvasStyle: CSSProperties = {
++    opacity,
++    ...(blur > 0 ? { filter: `blur(${blur * SCALE}px)` } : {}),
++  }
++
++  return (
++    <div
++      className={cn("relative overflow-hidden bg-black", className)}
++      {...props}
++    >
++      <canvas
++        ref={canvasRef}
++        aria-hidden="true"
++        className="pointer-events-none absolute inset-0 h-full w-full"
++        style={canvasStyle}
++      />
++      <div className="relative">{children}</div>
++    </div>
++  )
++}
++
++
++===== EXAMPLE: aurora-gradient-background-demo =====
++Title: Aurora Gradient Background Demo
++
++--- file: example/aurora-gradient-background-demo.tsx ---
++import { AuroraGradientBackground } from "@/registry/magicui/aurora-gradient-background"
++
++export default function AuroraGradientBackgroundDemo() {
++  return (
++    <AuroraGradientBackground className="h-[500px] w-full rounded-md">
++      <div className="flex h-full flex-col items-center justify-center gap-4 px-6 text-center">
++        <h2 className="text-4xl font-bold text-white">
++          Build the Future with AI
++        </h2>
++        <p className="max-w-md text-lg text-white/70">
++          Ship beautiful products faster with intelligent design tools that
++          adapt to your workflow.
++        </p>
++      </div>
++    </AuroraGradientBackground>
++  )
++}
++
++
++===== EXAMPLE: aurora-gradient-background-demo-2 =====
++Title: Aurora Gradient Background Demo 2
++
++--- file: example/aurora-gradient-background-demo-2.tsx ---
++"use client"
++
++import { useState } from "react"
++
++import { AuroraGradientBackground } from "@/registry/magicui/aurora-gradient-background"
++
++export default function AuroraGradientBackgroundDemo2() {
++  const [opacity, setOpacity] = useState(0.6)
++  const [blur, setBlur] = useState(0)
++  const [intensity, setIntensity] = useState(1)
++  const [speed, setSpeed] = useState(1)
++
++  return (
++    <div className="flex w-full flex-col gap-4">
++      <AuroraGradientBackground
++        opacity={opacity}
++        blur={blur}
++        intensity={intensity}
++        speed={speed}
++        className="min-h-[350px] w-full rounded-md"
++      >
++        <div className="flex h-full min-h-[350px] flex-col items-center justify-center gap-2 px-4 text-center">
++          <h3 className="text-2xl font-semibold text-white">
++            Aurora Gradient Background
++          </h3>
++          <p className="text-sm text-white/60">
++            Adjust the sliders below to customize the effect
++          </p>
++        </div>
++      </AuroraGradientBackground>
++      <div className="grid w-full grid-cols-2 gap-3 rounded-md border border-white/10 bg-white/5 p-4 md:grid-cols-4">
++        <label className="flex flex-col gap-1.5">
++          <span className="text-xs font-medium text-white/70">
++            Opacity: {opacity.toFixed(1)}
++          </span>
++          <span className="text-[10px] text-white/40">
++            整体背景透明度，越低越淡
++          </span>
++          <input
++            type="range"
++            min="0.1"
++            max="1"
++            step="0.1"
++            value={opacity}
++            onChange={(e) => setOpacity(Number(e.target.value))}
++            className="accent-violet-500"
++          />
++        </label>
++        <label className="flex flex-col gap-1.5">
++          <span className="text-xs font-medium text-white/70">
++            Blur: {blur}px
++          </span>
++          <span className="text-[10px] text-white/40">
++            模糊程度，0 为清晰，越大越柔和
++          </span>
++          <input
++            type="range"
++            min="0"
++            max="60"
++            step="5"
++            value={blur}
++            onChange={(e) => setBlur(Number(e.target.value))}
++            className="accent-violet-500"
++          />
++        </label>
++        <label className="flex flex-col gap-1.5">
++          <span className="text-xs font-medium text-white/70">
++            Intensity: {intensity.toFixed(1)}
++          </span>
++          <span className="text-[10px] text-white/40">
++            光效强度，越高颜色越亮越饱和
++          </span>
++          <input
++            type="range"
++            min="0.2"
++            max="2"
++            step="0.1"
++            value={intensity}
++            onChange={(e) => setIntensity(Number(e.target.value))}
++            className="accent-violet-500"
++          />
++        </label>
++        <label className="flex flex-col gap-1.5">
++          <span className="text-xs font-medium text-white/70">
++            Speed: {speed.toFixed(1)}
++          </span>
++          <span className="text-[10px] text-white/40">
++            动画速度，越大漂移越快
++          </span>
++          <input
++            type="range"
++            min="0.2"
++            max="3"
++            step="0.1"
++            value={speed}
++            onChange={(e) => setSpeed(Number(e.target.value))}
++            className="accent-violet-500"
++          />
++        </label>
++      </div>
++    </div>
++  )
++}
++
++
++
+ ===== COMPONENT: aurora-text =====
+ Title: Aurora Text
+ Description: A beautiful aurora text effect
+diff -ruN --exclude=.source --exclude=next-env.d.ts ./case_collection_issue_output/init/apps/www/public/llms.txt ./case_collection_issue_output/final/apps/www/public/llms.txt
+--- ./case_collection_issue_output/init/apps/www/public/llms.txt	2026-04-21 21:35:26
++++ ./case_collection_issue_output/final/apps/www/public/llms.txt	2026-04-23 14:45:51
+@@ -14,6 +14,7 @@
+ - [Animated List](https://magicui.design/docs/components/animated-list): A list that animates each item in sequence with a delay. Used to showcase notifications or events on your landing page.
+ - [Animated Shiny Text](https://magicui.design/docs/components/animated-shiny-text): A light glare effect which pans across text making it appear as if it is shimmering.
+ - [Theme Toggler](https://magicui.design/docs/components/animated-theme-toggler): A component for theme changing animation.
++- [Aurora Gradient Background](https://magicui.design/docs/components/aurora-gradient-background): A soft aurora gradient background with slowly flowing color blobs, perfect for hero sections and landing pages.
+ - [Aurora Text](https://magicui.design/docs/components/aurora-text): A beautiful aurora text effect
+ - [Avatar Circles](https://magicui.design/docs/components/avatar-circles): Overlapping circles of avatars.
+ - [Backlight](https://magicui.design/docs/components/backlight): A backlight glow effect for videos, images, and SVGs.
+@@ -91,6 +92,8 @@
+ - [Android Demo 3](https://github.com/magicuidesign/magicui/blob/main/example/android-demo-3.tsx): Example usage
+ - [Warp Background Demo](https://github.com/magicuidesign/magicui/blob/main/example/warp-background-demo.tsx): Example usage
+ - [Line Shadow Text Demo](https://github.com/magicuidesign/magicui/blob/main/example/line-shadow-text-demo.tsx): Example usage
++- [Aurora Gradient Background Demo](https://github.com/magicuidesign/magicui/blob/main/example/aurora-gradient-background-demo.tsx): Example usage
++- [Aurora Gradient Background Demo 2](https://github.com/magicuidesign/magicui/blob/main/example/aurora-gradient-background-demo-2.tsx): Example usage
+ - [Aurora Text Demo](https://github.com/magicuidesign/magicui/blob/main/example/aurora-text-demo.tsx): Example usage
+ - [Morphing Text Demo](https://github.com/magicuidesign/magicui/blob/main/example/morphing-text-demo.tsx): Example usage
+ - [Scroll Progress Demo](https://github.com/magicuidesign/magicui/blob/main/example/scroll-progress-demo.tsx): Example usage
+diff -ruN --exclude=.source --exclude=next-env.d.ts ./case_collection_issue_output/init/apps/www/public/r/aurora-gradient-background-demo-2.json ./case_collection_issue_output/final/apps/www/public/r/aurora-gradient-background-demo-2.json
+--- ./case_collection_issue_output/init/apps/www/public/r/aurora-gradient-background-demo-2.json	1970-01-01 08:00:00
++++ ./case_collection_issue_output/final/apps/www/public/r/aurora-gradient-background-demo-2.json	2026-04-23 14:40:25
+@@ -0,0 +1,17 @@
++{
++  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
++  "name": "aurora-gradient-background-demo-2",
++  "type": "registry:example",
++  "title": "Aurora Gradient Background Demo 2",
++  "description": "Interactive demo with sliders to adjust opacity, blur, intensity, and speed.",
++  "registryDependencies": [
++    "@magicui/aurora-gradient-background"
++  ],
++  "files": [
++    {
++      "path": "registry/example/aurora-gradient-background-demo-2.tsx",
++      "content": "\"use client\"\n\nimport { useState } from \"react\"\n\nimport { AuroraGradientBackground } from \"@/registry/magicui/aurora-gradient-background\"\n\nexport default function AuroraGradientBackgroundDemo2() {\n  const [opacity, setOpacity] = useState(0.6)\n  const [blur, setBlur] = useState(0)\n  const [intensity, setIntensity] = useState(1)\n  const [speed, setSpeed] = useState(1)\n\n  return (\n    <div className=\"flex w-full flex-col gap-4\">\n      <AuroraGradientBackground\n        opacity={opacity}\n        blur={blur}\n        intensity={intensity}\n        speed={speed}\n        className=\"min-h-[350px] w-full rounded-md\"\n      >\n        <div className=\"flex h-full min-h-[350px] flex-col items-center justify-center gap-2 px-4 text-center\">\n          <h3 className=\"text-2xl font-semibold text-white\">\n            Aurora Gradient Background\n          </h3>\n          <p className=\"text-sm text-white/60\">\n            Adjust the sliders below to customize the effect\n          </p>\n        </div>\n      </AuroraGradientBackground>\n      <div className=\"grid w-full grid-cols-2 gap-3 rounded-md border border-white/10 bg-white/5 p-4 md:grid-cols-4\">\n        <label className=\"flex flex-col gap-1.5\">\n          <span className=\"text-xs font-medium text-white/70\">\n            Opacity: {opacity.toFixed(1)}\n          </span>\n          <span className=\"text-[10px] text-white/40\">\n            整体背景透明度，越低越淡\n          </span>\n          <input\n            type=\"range\"\n            min=\"0.1\"\n            max=\"1\"\n            step=\"0.1\"\n            value={opacity}\n            onChange={(e) => setOpacity(Number(e.target.value))}\n            className=\"accent-violet-500\"\n          />\n        </label>\n        <label className=\"flex flex-col gap-1.5\">\n          <span className=\"text-xs font-medium text-white/70\">\n            Blur: {blur}px\n          </span>\n          <span className=\"text-[10px] text-white/40\">\n            模糊程度，0 为清晰，越大越柔和\n          </span>\n          <input\n            type=\"range\"\n            min=\"0\"\n            max=\"60\"\n            step=\"5\"\n            value={blur}\n            onChange={(e) => setBlur(Number(e.target.value))}\n            className=\"accent-violet-500\"\n          />\n        </label>\n        <label className=\"flex flex-col gap-1.5\">\n          <span className=\"text-xs font-medium text-white/70\">\n            Intensity: {intensity.toFixed(1)}\n          </span>\n          <span className=\"text-[10px] text-white/40\">\n            光效强度，越高颜色越亮越饱和\n          </span>\n          <input\n            type=\"range\"\n            min=\"0.2\"\n            max=\"2\"\n            step=\"0.1\"\n            value={intensity}\n            onChange={(e) => setIntensity(Number(e.target.value))}\n            className=\"accent-violet-500\"\n          />\n        </label>\n        <label className=\"flex flex-col gap-1.5\">\n          <span className=\"text-xs font-medium text-white/70\">\n            Speed: {speed.toFixed(1)}\n          </span>\n          <span className=\"text-[10px] text-white/40\">\n            动画速度，越大漂移越快\n          </span>\n          <input\n            type=\"range\"\n            min=\"0.2\"\n            max=\"3\"\n            step=\"0.1\"\n            value={speed}\n            onChange={(e) => setSpeed(Number(e.target.value))}\n            className=\"accent-violet-500\"\n          />\n        </label>\n      </div>\n    </div>\n  )\n}\n",
++      "type": "registry:example"
++    }
++  ]
++}
+\ No newline at end of file
+diff -ruN --exclude=.source --exclude=next-env.d.ts ./case_collection_issue_output/init/apps/www/public/r/aurora-gradient-background-demo.json ./case_collection_issue_output/final/apps/www/public/r/aurora-gradient-background-demo.json
+--- ./case_collection_issue_output/init/apps/www/public/r/aurora-gradient-background-demo.json	1970-01-01 08:00:00
++++ ./case_collection_issue_output/final/apps/www/public/r/aurora-gradient-background-demo.json	2026-04-23 14:40:25
+@@ -0,0 +1,17 @@
++{
++  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
++  "name": "aurora-gradient-background-demo",
++  "type": "registry:example",
++  "title": "Aurora Gradient Background Demo",
++  "description": "Example showing a soft aurora gradient background with flowing color blobs.",
++  "registryDependencies": [
++    "@magicui/aurora-gradient-background"
++  ],
++  "files": [
++    {
++      "path": "registry/example/aurora-gradient-background-demo.tsx",
++      "content": "import { AuroraGradientBackground } from \"@/registry/magicui/aurora-gradient-background\"\n\nexport default function AuroraGradientBackgroundDemo() {\n  return (\n    <AuroraGradientBackground className=\"h-[500px] w-full rounded-md\">\n      <div className=\"flex h-full flex-col items-center justify-center gap-4 px-6 text-center\">\n        <h2 className=\"text-4xl font-bold text-white\">\n          Build the Future with AI\n        </h2>\n        <p className=\"max-w-md text-lg text-white/70\">\n          Ship beautiful products faster with intelligent design tools that\n          adapt to your workflow.\n        </p>\n      </div>\n    </AuroraGradientBackground>\n  )\n}\n",
++      "type": "registry:example"
++    }
++  ]
++}
+\ No newline at end of file
+diff -ruN --exclude=.source --exclude=next-env.d.ts ./case_collection_issue_output/init/apps/www/public/r/aurora-gradient-background.json ./case_collection_issue_output/final/apps/www/public/r/aurora-gradient-background.json
+--- ./case_collection_issue_output/init/apps/www/public/r/aurora-gradient-background.json	1970-01-01 08:00:00
++++ ./case_collection_issue_output/final/apps/www/public/r/aurora-gradient-background.json	2026-04-23 14:40:25
+@@ -0,0 +1,14 @@
++{
++  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
++  "name": "aurora-gradient-background",
++  "type": "registry:ui",
++  "title": "Aurora Gradient Background",
++  "description": "A soft aurora gradient background with slowly flowing color blobs, perfect for hero sections and landing pages.",
++  "files": [
++    {
++      "path": "registry/magicui/aurora-gradient-background.tsx",
++      "content": "\"use client\"\n\nimport React, {\n  CSSProperties,\n  HTMLAttributes,\n  useCallback,\n  useEffect,\n  useRef,\n} from \"react\"\n\nimport { cn } from \"@/lib/utils\"\n\ninterface AuroraGradientBackgroundProps extends HTMLAttributes<HTMLDivElement> {\n  children: React.ReactNode\n  colors?: string[]\n  speed?: number\n  opacity?: number\n  blur?: number\n  intensity?: number\n}\n\nconst DEFAULT_COLORS = [\"#6366f1\", \"#a855f7\", \"#ec4899\", \"#06b6d4\"]\n\ninterface BlobState {\n  xPct: number\n  yPct: number\n  radiusPct: number\n  phaseX: number\n  phaseY: number\n  freqX: number\n  freqY: number\n  driftX: number\n  driftY: number\n  color: string\n}\n\nfunction initBlobs(colors: string[]): BlobState[] {\n  const configs = [\n    {\n      xPct: 0.2,\n      yPct: 0.2,\n      radiusPct: 0.5,\n      freqX: 0.3,\n      freqY: 0.22,\n      driftX: 0.1,\n      driftY: 0.08,\n    },\n    {\n      xPct: 0.8,\n      yPct: 0.25,\n      radiusPct: 0.45,\n      freqX: 0.25,\n      freqY: 0.28,\n      driftX: -0.08,\n      driftY: 0.06,\n    },\n    {\n      xPct: 0.5,\n      yPct: 0.55,\n      radiusPct: 0.55,\n      freqX: 0.27,\n      freqY: 0.18,\n      driftX: 0.07,\n      driftY: -0.05,\n    },\n    {\n      xPct: 0.15,\n      yPct: 0.65,\n      radiusPct: 0.4,\n      freqX: 0.32,\n      freqY: 0.25,\n      driftX: -0.06,\n      driftY: 0.09,\n    },\n    {\n      xPct: 0.85,\n      yPct: 0.75,\n      radiusPct: 0.38,\n      freqX: 0.2,\n      freqY: 0.3,\n      driftX: 0.06,\n      driftY: -0.07,\n    },\n  ]\n  return configs.map((c, i) => ({\n    ...c,\n    phaseX: Math.random() * Math.PI * 2,\n    phaseY: Math.random() * Math.PI * 2,\n    color: colors[i % colors.length],\n  }))\n}\n\nconst SCALE = 0.5\nconst FPS = 24\nconst FRAME_MS = 1000 / FPS\n\nfunction hexToRgb(hex: string): [number, number, number] {\n  const h = hex.replace(\"#\", \"\")\n  return [\n    Number.parseInt(h.slice(0, 2), 16),\n    Number.parseInt(h.slice(2, 4), 16),\n    Number.parseInt(h.slice(4, 6), 16),\n  ]\n}\n\nexport const AuroraGradientBackground: React.FC<\n  AuroraGradientBackgroundProps\n> = ({\n  children,\n  colors = DEFAULT_COLORS,\n  speed = 1,\n  opacity = 0.6,\n  blur = 0,\n  intensity = 1,\n  className,\n  ...props\n}) => {\n  const canvasRef = useRef<HTMLCanvasElement>(null)\n  const rafRef = useRef(0)\n  const lastFrameRef = useRef(0)\n  const blobsRef = useRef<BlobState[]>([])\n  const sizeRef = useRef({ w: 0, h: 0 })\n\n  const draw = useCallback(\n    (ctx: CanvasRenderingContext2D, w: number, h: number, t: number) => {\n      ctx.clearRect(0, 0, w, h)\n\n      for (const blob of blobsRef.current) {\n        const bx =\n          (blob.xPct +\n            Math.sin(t * blob.freqX * speed + blob.phaseX) * blob.driftX) *\n          w\n        const by =\n          (blob.yPct +\n            Math.cos(t * blob.freqY * speed + blob.phaseY) * blob.driftY) *\n          h\n        const r = blob.radiusPct * Math.max(w, h)\n\n        const [cr, cg, cb] = hexToRgb(blob.color)\n        const a = intensity\n        const grad = ctx.createRadialGradient(bx, by, 0, bx, by, r)\n        grad.addColorStop(0, `rgba(${cr},${cg},${cb},${(0.9 * a).toFixed(2)})`)\n        grad.addColorStop(\n          0.3,\n          `rgba(${cr},${cg},${cb},${(0.4 * a).toFixed(2)})`\n        )\n        grad.addColorStop(\n          0.6,\n          `rgba(${cr},${cg},${cb},${(0.1 * a).toFixed(2)})`\n        )\n        grad.addColorStop(1, `rgba(${cr},${cg},${cb},0)`)\n\n        ctx.fillStyle = grad\n        ctx.beginPath()\n        ctx.arc(bx, by, r, 0, Math.PI * 2)\n        ctx.fill()\n      }\n    },\n    [speed, intensity]\n  )\n\n  useEffect(() => {\n    const canvas = canvasRef.current\n    if (!canvas) return\n\n    blobsRef.current = initBlobs(colors)\n\n    const resize = () => {\n      const parent = canvas.parentElement\n      if (!parent) return\n      canvas.width = Math.max(1, Math.round(parent.clientWidth * SCALE))\n      canvas.height = Math.max(1, Math.round(parent.clientHeight * SCALE))\n      sizeRef.current = { w: canvas.width, h: canvas.height }\n    }\n\n    resize()\n    const ro = new ResizeObserver(resize)\n    ro.observe(canvas.parentElement!)\n\n    const loop = (now: number) => {\n      if (now - lastFrameRef.current >= FRAME_MS) {\n        lastFrameRef.current = now\n        const ctx = canvas.getContext(\"2d\")\n        if (ctx) {\n          draw(ctx, sizeRef.current.w, sizeRef.current.h, now / 1000)\n        }\n      }\n      rafRef.current = requestAnimationFrame(loop)\n    }\n\n    rafRef.current = requestAnimationFrame(loop)\n\n    return () => {\n      cancelAnimationFrame(rafRef.current)\n      ro.disconnect()\n    }\n  }, [colors, draw])\n\n  const canvasStyle: CSSProperties = {\n    opacity,\n    ...(blur > 0 ? { filter: `blur(${blur * SCALE}px)` } : {}),\n  }\n\n  return (\n    <div\n      className={cn(\"relative overflow-hidden bg-black\", className)}\n      {...props}\n    >\n      <canvas\n        ref={canvasRef}\n        aria-hidden=\"true\"\n        className=\"pointer-events-none absolute inset-0 h-full w-full\"\n        style={canvasStyle}\n      />\n      <div className=\"relative\">{children}</div>\n    </div>\n  )\n}\n",
++      "type": "registry:ui"
++    }
++  ]
++}
+\ No newline at end of file
+diff -ruN --exclude=.source --exclude=next-env.d.ts ./case_collection_issue_output/init/apps/www/public/r/registry.json ./case_collection_issue_output/final/apps/www/public/r/registry.json
+--- ./case_collection_issue_output/init/apps/www/public/r/registry.json	2026-04-21 21:35:26
++++ ./case_collection_issue_output/final/apps/www/public/r/registry.json	2026-04-23 14:45:51
+@@ -92,6 +92,18 @@
+       }
+     },
+     {
++      "name": "aurora-gradient-background",
++      "type": "registry:ui",
++      "title": "Aurora Gradient Background",
++      "description": "A soft aurora gradient background with slowly flowing color blobs, perfect for hero sections and landing pages.",
++      "files": [
++        {
++          "path": "registry/magicui/aurora-gradient-background.tsx",
++          "type": "registry:ui"
++        }
++      ]
++    },
++    {
+       "name": "aurora-text",
+       "type": "registry:ui",
+       "title": "Aurora Text",
+@@ -1437,6 +1449,36 @@
+       "files": [
+         {
+           "path": "registry/example/line-shadow-text-demo.tsx",
++          "type": "registry:example"
++        }
++      ]
++    },
++    {
++      "name": "aurora-gradient-background-demo",
++      "type": "registry:example",
++      "title": "Aurora Gradient Background Demo",
++      "description": "Example showing a soft aurora gradient background with flowing color blobs.",
++      "registryDependencies": [
++        "@magicui/aurora-gradient-background"
++      ],
++      "files": [
++        {
++          "path": "registry/example/aurora-gradient-background-demo.tsx",
++          "type": "registry:example"
++        }
++      ]
++    },
++    {
++      "name": "aurora-gradient-background-demo-2",
++      "type": "registry:example",
++      "title": "Aurora Gradient Background Demo 2",
++      "description": "Interactive demo with sliders to adjust opacity, blur, intensity, and speed.",
++      "registryDependencies": [
++        "@magicui/aurora-gradient-background"
++      ],
++      "files": [
++        {
++          "path": "registry/example/aurora-gradient-background-demo-2.tsx",
+           "type": "registry:example"
+         }
+       ]
+diff -ruN --exclude=.source --exclude=next-env.d.ts ./case_collection_issue_output/init/apps/www/public/registry.json ./case_collection_issue_output/final/apps/www/public/registry.json
+--- ./case_collection_issue_output/init/apps/www/public/registry.json	2026-04-21 21:35:26
++++ ./case_collection_issue_output/final/apps/www/public/registry.json	2026-04-23 14:45:51
+@@ -92,6 +92,18 @@
+       }
+     },
+     {
++      "name": "aurora-gradient-background",
++      "type": "registry:ui",
++      "title": "Aurora Gradient Background",
++      "description": "A soft aurora gradient background with slowly flowing color blobs, perfect for hero sections and landing pages.",
++      "files": [
++        {
++          "path": "registry/magicui/aurora-gradient-background.tsx",
++          "type": "registry:ui"
++        }
++      ]
++    },
++    {
+       "name": "aurora-text",
+       "type": "registry:ui",
+       "title": "Aurora Text",
+@@ -1437,6 +1449,36 @@
+       "files": [
+         {
+           "path": "registry/example/line-shadow-text-demo.tsx",
++          "type": "registry:example"
++        }
++      ]
++    },
++    {
++      "name": "aurora-gradient-background-demo",
++      "type": "registry:example",
++      "title": "Aurora Gradient Background Demo",
++      "description": "Example showing a soft aurora gradient background with flowing color blobs.",
++      "registryDependencies": [
++        "@magicui/aurora-gradient-background"
++      ],
++      "files": [
++        {
++          "path": "registry/example/aurora-gradient-background-demo.tsx",
++          "type": "registry:example"
++        }
++      ]
++    },
++    {
++      "name": "aurora-gradient-background-demo-2",
++      "type": "registry:example",
++      "title": "Aurora Gradient Background Demo 2",
++      "description": "Interactive demo with sliders to adjust opacity, blur, intensity, and speed.",
++      "registryDependencies": [
++        "@magicui/aurora-gradient-background"
++      ],
++      "files": [
++        {
++          "path": "registry/example/aurora-gradient-background-demo-2.tsx",
+           "type": "registry:example"
+         }
+       ]
+diff -ruN --exclude=.source --exclude=next-env.d.ts ./case_collection_issue_output/init/apps/www/registry/__index__.tsx ./case_collection_issue_output/final/apps/www/registry/__index__.tsx
+--- ./case_collection_issue_output/init/apps/www/registry/__index__.tsx	2026-04-21 21:35:26
++++ ./case_collection_issue_output/final/apps/www/registry/__index__.tsx	2026-04-23 14:45:51
+@@ -83,6 +83,23 @@
+     }),
+     meta: undefined,
+   },
++  "aurora-gradient-background": {
++    name: "aurora-gradient-background",
++    description: "A soft aurora gradient background with slowly flowing color blobs, perfect for hero sections and landing pages.",
++    type: "registry:ui",
++    registryDependencies: undefined,
++    files: [{
++      path: "registry/magicui/aurora-gradient-background.tsx",
++      type: "registry:ui",
++      target: ""
++    }],
++    component: React.lazy(async () => {
++      const mod = await import("@/registry/magicui/aurora-gradient-background.tsx")
++      const exportName = Object.keys(mod).find(key => typeof mod[key] === 'function' || typeof mod[key] === 'object') ?? item.name
++      return { default: mod.default ?? mod[exportName] }
++    }),
++    meta: undefined,
++  },
+   "aurora-text": {
+     name: "aurora-text",
+     description: "A beautiful aurora text effect",
+@@ -1404,6 +1421,40 @@
+     }],
+     component: React.lazy(async () => {
+       const mod = await import("@/registry/example/line-shadow-text-demo.tsx")
++      const exportName = Object.keys(mod).find(key => typeof mod[key] === 'function' || typeof mod[key] === 'object') ?? item.name
++      return { default: mod.default ?? mod[exportName] }
++    }),
++    meta: undefined,
++  },
++  "aurora-gradient-background-demo": {
++    name: "aurora-gradient-background-demo",
++    description: "Example showing a soft aurora gradient background with flowing color blobs.",
++    type: "registry:example",
++    registryDependencies: ["@magicui/aurora-gradient-background"],
++    files: [{
++      path: "registry/example/aurora-gradient-background-demo.tsx",
++      type: "registry:example",
++      target: ""
++    }],
++    component: React.lazy(async () => {
++      const mod = await import("@/registry/example/aurora-gradient-background-demo.tsx")
++      const exportName = Object.keys(mod).find(key => typeof mod[key] === 'function' || typeof mod[key] === 'object') ?? item.name
++      return { default: mod.default ?? mod[exportName] }
++    }),
++    meta: undefined,
++  },
++  "aurora-gradient-background-demo-2": {
++    name: "aurora-gradient-background-demo-2",
++    description: "Interactive demo with sliders to adjust opacity, blur, intensity, and speed.",
++    type: "registry:example",
++    registryDependencies: ["@magicui/aurora-gradient-background"],
++    files: [{
++      path: "registry/example/aurora-gradient-background-demo-2.tsx",
++      type: "registry:example",
++      target: ""
++    }],
++    component: React.lazy(async () => {
++      const mod = await import("@/registry/example/aurora-gradient-background-demo-2.tsx")
+       const exportName = Object.keys(mod).find(key => typeof mod[key] === 'function' || typeof mod[key] === 'object') ?? item.name
+       return { default: mod.default ?? mod[exportName] }
+     }),
+diff -ruN --exclude=.source --exclude=next-env.d.ts ./case_collection_issue_output/init/apps/www/registry/example/aurora-gradient-background-demo-2.tsx ./case_collection_issue_output/final/apps/www/registry/example/aurora-gradient-background-demo-2.tsx
+--- ./case_collection_issue_output/init/apps/www/registry/example/aurora-gradient-background-demo-2.tsx	1970-01-01 08:00:00
++++ ./case_collection_issue_output/final/apps/www/registry/example/aurora-gradient-background-demo-2.tsx	2026-04-23 14:42:21
+@@ -0,0 +1,103 @@
++"use client"
++
++import { useState } from "react"
++
++import { AuroraGradientBackground } from "@/registry/magicui/aurora-gradient-background"
++
++export default function AuroraGradientBackgroundDemo2() {
++  const [opacity, setOpacity] = useState(0.6)
++  const [blur, setBlur] = useState(0)
++  const [intensity, setIntensity] = useState(1)
++  const [speed, setSpeed] = useState(1)
++
++  return (
++    <div className="flex w-full flex-col gap-4">
++      <AuroraGradientBackground
++        opacity={opacity}
++        blur={blur}
++        intensity={intensity}
++        speed={speed}
++        className="min-h-[350px] w-full rounded-md"
++      >
++        <div className="flex h-full min-h-[350px] flex-col items-center justify-center gap-2 px-4 text-center">
++          <h3 className="text-2xl font-semibold text-white">
++            Aurora Gradient Background
++          </h3>
++          <p className="text-sm text-white/60">
++            Adjust the sliders below to customize the effect
++          </p>
++        </div>
++      </AuroraGradientBackground>
++      <div className="grid w-full grid-cols-2 gap-4 rounded-md border border-zinc-300 bg-zinc-100 p-4 dark:border-zinc-700 dark:bg-zinc-900 md:grid-cols-4">
++        <label className="flex flex-col gap-1.5">
++          <span className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">
++            Opacity: {opacity.toFixed(1)}
++          </span>
++          <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
++            整体背景透明度，越低越淡
++          </span>
++          <input
++            type="range"
++            min="0.1"
++            max="1"
++            step="0.1"
++            value={opacity}
++            onChange={(e) => setOpacity(Number(e.target.value))}
++            className="accent-violet-500"
++          />
++        </label>
++        <label className="flex flex-col gap-1.5">
++          <span className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">
++            Blur: {blur}px
++          </span>
++          <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
++            模糊程度，0 为清晰，越大越柔和
++          </span>
++          <input
++            type="range"
++            min="0"
++            max="60"
++            step="5"
++            value={blur}
++            onChange={(e) => setBlur(Number(e.target.value))}
++            className="accent-violet-500"
++          />
++        </label>
++        <label className="flex flex-col gap-1.5">
++          <span className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">
++            Intensity: {intensity.toFixed(1)}
++          </span>
++          <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
++            光效强度，越高颜色越亮越饱和
++          </span>
++          <input
++            type="range"
++            min="0.2"
++            max="2"
++            step="0.1"
++            value={intensity}
++            onChange={(e) => setIntensity(Number(e.target.value))}
++            className="accent-violet-500"
++          />
++        </label>
++        <label className="flex flex-col gap-1.5">
++          <span className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">
++            Speed: {speed.toFixed(1)}
++          </span>
++          <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
++            动画速度，越大漂移越快
++          </span>
++          <input
++            type="range"
++            min="0.2"
++            max="3"
++            step="0.1"
++            value={speed}
++            onChange={(e) => setSpeed(Number(e.target.value))}
++            className="accent-violet-500"
++          />
++        </label>
++      </div>
++    </div>
++  )
++}
+diff -ruN --exclude=.source --exclude=next-env.d.ts ./case_collection_issue_output/init/apps/www/registry/example/aurora-gradient-background-demo.tsx ./case_collection_issue_output/final/apps/www/registry/example/aurora-gradient-background-demo.tsx
+--- ./case_collection_issue_output/init/apps/www/registry/example/aurora-gradient-background-demo.tsx	1970-01-01 08:00:00
++++ ./case_collection_issue_output/final/apps/www/registry/example/aurora-gradient-background-demo.tsx	2026-04-23 13:06:18
+@@ -0,0 +1,17 @@
++import { AuroraGradientBackground } from "@/registry/magicui/aurora-gradient-background"
++
++export default function AuroraGradientBackgroundDemo() {
++  return (
++    <AuroraGradientBackground className="h-[500px] w-full rounded-md">
++      <div className="flex h-full flex-col items-center justify-center gap-4 px-6 text-center">
++        <h2 className="text-4xl font-bold text-white">
++          Build the Future with AI
++        </h2>
++        <p className="max-w-md text-lg text-white/70">
++          Ship beautiful products faster with intelligent design tools that
++          adapt to your workflow.
++        </p>
++      </div>
++    </AuroraGradientBackground>
++  )
++}
+diff -ruN --exclude=.source --exclude=next-env.d.ts ./case_collection_issue_output/init/apps/www/registry/magicui/aurora-gradient-background.tsx ./case_collection_issue_output/final/apps/www/registry/magicui/aurora-gradient-background.tsx
+--- ./case_collection_issue_output/init/apps/www/registry/magicui/aurora-gradient-background.tsx	1970-01-01 08:00:00
++++ ./case_collection_issue_output/final/apps/www/registry/magicui/aurora-gradient-background.tsx	2026-04-23 14:37:08
+@@ -0,0 +1,218 @@
++"use client"
++
++import React, {
++  CSSProperties,
++  HTMLAttributes,
++  useCallback,
++  useEffect,
++  useRef,
++} from "react"
++
++import { cn } from "@/lib/utils"
++
++interface AuroraGradientBackgroundProps extends HTMLAttributes<HTMLDivElement> {
++  children: React.ReactNode
++  colors?: string[]
++  speed?: number
++  opacity?: number
++  blur?: number
++  intensity?: number
++}
++
++const DEFAULT_COLORS = ["#6366f1", "#a855f7", "#ec4899", "#06b6d4"]
++
++interface BlobState {
++  xPct: number
++  yPct: number
++  radiusPct: number
++  phaseX: number
++  phaseY: number
++  freqX: number
++  freqY: number
++  driftX: number
++  driftY: number
++  color: string
++}
++
++function initBlobs(colors: string[]): BlobState[] {
++  const configs = [
++    {
++      xPct: 0.2,
++      yPct: 0.2,
++      radiusPct: 0.5,
++      freqX: 0.3,
++      freqY: 0.22,
++      driftX: 0.1,
++      driftY: 0.08,
++    },
++    {
++      xPct: 0.8,
++      yPct: 0.25,
++      radiusPct: 0.45,
++      freqX: 0.25,
++      freqY: 0.28,
++      driftX: -0.08,
++      driftY: 0.06,
++    },
++    {
++      xPct: 0.5,
++      yPct: 0.55,
++      radiusPct: 0.55,
++      freqX: 0.27,
++      freqY: 0.18,
++      driftX: 0.07,
++      driftY: -0.05,
++    },
++    {
++      xPct: 0.15,
++      yPct: 0.65,
++      radiusPct: 0.4,
++      freqX: 0.32,
++      freqY: 0.25,
++      driftX: -0.06,
++      driftY: 0.09,
++    },
++    {
++      xPct: 0.85,
++      yPct: 0.75,
++      radiusPct: 0.38,
++      freqX: 0.2,
++      freqY: 0.3,
++      driftX: 0.06,
++      driftY: -0.07,
++    },
++  ]
++  return configs.map((c, i) => ({
++    ...c,
++    phaseX: Math.random() * Math.PI * 2,
++    phaseY: Math.random() * Math.PI * 2,
++    color: colors[i % colors.length],
++  }))
++}
++
++const SCALE = 0.5
++const FPS = 24
++const FRAME_MS = 1000 / FPS
++
++function hexToRgb(hex: string): [number, number, number] {
++  const h = hex.replace("#", "")
++  return [
++    Number.parseInt(h.slice(0, 2), 16),
++    Number.parseInt(h.slice(2, 4), 16),
++    Number.parseInt(h.slice(4, 6), 16),
++  ]
++}
++
++export const AuroraGradientBackground: React.FC<
++  AuroraGradientBackgroundProps
++> = ({
++  children,
++  colors = DEFAULT_COLORS,
++  speed = 1,
++  opacity = 0.6,
++  blur = 0,
++  intensity = 1,
++  className,
++  ...props
++}) => {
++  const canvasRef = useRef<HTMLCanvasElement>(null)
++  const rafRef = useRef(0)
++  const lastFrameRef = useRef(0)
++  const blobsRef = useRef<BlobState[]>([])
++  const sizeRef = useRef({ w: 0, h: 0 })
++
++  const draw = useCallback(
++    (ctx: CanvasRenderingContext2D, w: number, h: number, t: number) => {
++      ctx.clearRect(0, 0, w, h)
++
++      for (const blob of blobsRef.current) {
++        const bx =
++          (blob.xPct +
++            Math.sin(t * blob.freqX * speed + blob.phaseX) * blob.driftX) *
++          w
++        const by =
++          (blob.yPct +
++            Math.cos(t * blob.freqY * speed + blob.phaseY) * blob.driftY) *
++          h
++        const r = blob.radiusPct * Math.max(w, h)
++
++        const [cr, cg, cb] = hexToRgb(blob.color)
++        const a = intensity
++        const grad = ctx.createRadialGradient(bx, by, 0, bx, by, r)
++        grad.addColorStop(0, `rgba(${cr},${cg},${cb},${(0.9 * a).toFixed(2)})`)
++        grad.addColorStop(
++          0.3,
++          `rgba(${cr},${cg},${cb},${(0.4 * a).toFixed(2)})`
++        )
++        grad.addColorStop(
++          0.6,
++          `rgba(${cr},${cg},${cb},${(0.1 * a).toFixed(2)})`
++        )
++        grad.addColorStop(1, `rgba(${cr},${cg},${cb},0)`)
++
++        ctx.fillStyle = grad
++        ctx.beginPath()
++        ctx.arc(bx, by, r, 0, Math.PI * 2)
++        ctx.fill()
++      }
++    },
++    [speed, intensity]
++  )
++
++  useEffect(() => {
++    const canvas = canvasRef.current
++    if (!canvas) return
++
++    blobsRef.current = initBlobs(colors)
++
++    const resize = () => {
++      const parent = canvas.parentElement
++      if (!parent) return
++      canvas.width = Math.max(1, Math.round(parent.clientWidth * SCALE))
++      canvas.height = Math.max(1, Math.round(parent.clientHeight * SCALE))
++      sizeRef.current = { w: canvas.width, h: canvas.height }
++    }
++
++    resize()
++    const ro = new ResizeObserver(resize)
++    ro.observe(canvas.parentElement!)
++
++    const loop = (now: number) => {
++      if (now - lastFrameRef.current >= FRAME_MS) {
++        lastFrameRef.current = now
++        const ctx = canvas.getContext("2d")
++        if (ctx) {
++          draw(ctx, sizeRef.current.w, sizeRef.current.h, now / 1000)
++        }
++      }
++      rafRef.current = requestAnimationFrame(loop)
++    }
++
++    rafRef.current = requestAnimationFrame(loop)
++
++    return () => {
++      cancelAnimationFrame(rafRef.current)
++      ro.disconnect()
++    }
++  }, [colors, draw])
++
++  const canvasStyle: CSSProperties = {
++    opacity,
++    ...(blur > 0 ? { filter: `blur(${blur * SCALE}px)` } : {}),
++  }
++
++  return (
++    <div
++      className={cn("relative overflow-hidden bg-black", className)}
++      {...props}
++    >
++      <canvas
++        ref={canvasRef}
++        aria-hidden="true"
++        className="pointer-events-none absolute inset-0 h-full w-full"
++        style={canvasStyle}
++      />
++      <div className="relative">{children}</div>
++    </div>
++  )
++}
+diff -ruN --exclude=.source --exclude=next-env.d.ts ./case_collection_issue_output/init/apps/www/registry/registry-examples.ts ./case_collection_issue_output/final/apps/www/registry/registry-examples.ts
+--- ./case_collection_issue_output/init/apps/www/registry/registry-examples.ts	2026-04-21 21:35:26
++++ ./case_collection_issue_output/final/apps/www/registry/registry-examples.ts	2026-04-23 14:45:51
+@@ -95,6 +95,34 @@
+     ],
+   },
+   {
++    name: "aurora-gradient-background-demo",
++    type: "registry:example",
++    title: "Aurora Gradient Background Demo",
++    description:
++      "Example showing a soft aurora gradient background with flowing color blobs.",
++    registryDependencies: ["@magicui/aurora-gradient-background"],
++    files: [
++      {
++        path: "example/aurora-gradient-background-demo.tsx",
++        type: "registry:example",
++      },
++    ],
++  },
++  {
++    name: "aurora-gradient-background-demo-2",
++    type: "registry:example",
++    title: "Aurora Gradient Background Demo 2",
++    description:
++      "Interactive demo with sliders to adjust opacity, blur, intensity, and speed.",
++    registryDependencies: ["@magicui/aurora-gradient-background"],
++    files: [
++      {
++        path: "example/aurora-gradient-background-demo-2.tsx",
++        type: "registry:example",
++      },
++    ],
++  },
++  {
+     name: "aurora-text-demo",
+     type: "registry:example",
+     title: "Aurora Text Demo",
+diff -ruN --exclude=.source --exclude=next-env.d.ts ./case_collection_issue_output/init/apps/www/registry/registry-ui.ts ./case_collection_issue_output/final/apps/www/registry/registry-ui.ts
+--- ./case_collection_issue_output/init/apps/www/registry/registry-ui.ts	2026-04-21 21:35:26
++++ ./case_collection_issue_output/final/apps/www/registry/registry-ui.ts	2026-04-23 14:45:51
+@@ -69,6 +69,19 @@
+     },
+   },
+   {
++    name: "aurora-gradient-background",
++    type: "registry:ui",
++    title: "Aurora Gradient Background",
++    description:
++      "A soft aurora gradient background with slowly flowing color blobs, perfect for hero sections and landing pages.",
++    files: [
++      {
++        path: "magicui/aurora-gradient-background.tsx",
++        type: "registry:ui",
++      },
++    ],
++  },
++  {
+     name: "aurora-text",
+     type: "registry:ui",
+     title: "Aurora Text",
+diff -ruN --exclude=.source --exclude=next-env.d.ts ./case_collection_issue_output/init/apps/www/registry.json ./case_collection_issue_output/final/apps/www/registry.json
+--- ./case_collection_issue_output/init/apps/www/registry.json	2026-04-21 21:35:26
++++ ./case_collection_issue_output/final/apps/www/registry.json	2026-04-23 14:45:51
+@@ -92,6 +92,18 @@
+       }
+     },
+     {
++      "name": "aurora-gradient-background",
++      "type": "registry:ui",
++      "title": "Aurora Gradient Background",
++      "description": "A soft aurora gradient background with slowly flowing color blobs, perfect for hero sections and landing pages.",
++      "files": [
++        {
++          "path": "registry/magicui/aurora-gradient-background.tsx",
++          "type": "registry:ui"
++        }
++      ]
++    },
++    {
+       "name": "aurora-text",
+       "type": "registry:ui",
+       "title": "Aurora Text",
+@@ -1437,6 +1449,36 @@
+       "files": [
+         {
+           "path": "registry/example/line-shadow-text-demo.tsx",
++          "type": "registry:example"
++        }
++      ]
++    },
++    {
++      "name": "aurora-gradient-background-demo",
++      "type": "registry:example",
++      "title": "Aurora Gradient Background Demo",
++      "description": "Example showing a soft aurora gradient background with flowing color blobs.",
++      "registryDependencies": [
++        "@magicui/aurora-gradient-background"
++      ],
++      "files": [
++        {
++          "path": "registry/example/aurora-gradient-background-demo.tsx",
++          "type": "registry:example"
++        }
++      ]
++    },
++    {
++      "name": "aurora-gradient-background-demo-2",
++      "type": "registry:example",
++      "title": "Aurora Gradient Background Demo 2",
++      "description": "Interactive demo with sliders to adjust opacity, blur, intensity, and speed.",
++      "registryDependencies": [
++        "@magicui/aurora-gradient-background"
++      ],
++      "files": [
++        {
++          "path": "registry/example/aurora-gradient-background-demo-2.tsx",
+           "type": "registry:example"
+         }
+       ]

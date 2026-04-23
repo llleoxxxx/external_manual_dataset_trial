@@ -1,0 +1,76 @@
+---
+title: Aurora Gradient Background
+date: 2025-04-23
+description: A soft aurora gradient background with slowly flowing color blobs, perfect for hero sections and landing pages.
+author: magicui
+published: true
+---
+
+<ComponentPreview name="aurora-gradient-background-demo" />
+
+## Installation
+
+<Tabs defaultValue="cli">
+
+<TabsList>
+  <TabsTrigger value="cli">CLI</TabsTrigger>
+  <TabsTrigger value="manual">Manual</TabsTrigger>
+</TabsList>
+<TabsContent value="cli">
+
+```bash
+npx shadcn@latest add @magicui/aurora-gradient-background
+```
+
+</TabsContent>
+
+<TabsContent value="manual">
+
+<Steps>
+
+<Step>Copy and paste the following code into your project.</Step>
+
+<ComponentSource name="aurora-gradient-background" />
+
+<Step>Update the import paths to match your project setup.</Step>
+
+</Steps>
+
+</TabsContent>
+
+</Tabs>
+
+## Usage
+
+```tsx showLineNumbers
+import { AuroraGradientBackground } from "@/components/ui/aurora-gradient-background"
+```
+
+```tsx showLineNumbers
+<AuroraGradientBackground>
+  <div className="flex h-[500px] flex-col items-center justify-center gap-4 text-center">
+    <h2 className="text-4xl font-bold text-white">Build the Future</h2>
+    <p className="max-w-md text-lg text-white/70">
+      Ship beautiful products faster.
+    </p>
+  </div>
+</AuroraGradientBackground>
+```
+
+## Examples
+
+### Interactive Controls
+
+<ComponentPreview name="aurora-gradient-background-demo-2" />
+
+## Props
+
+| Prop         | Type        | Default                                        | Description                                             |
+| ------------ | ----------- | ---------------------------------------------- | ------------------------------------------------------- |
+| `children`   | `ReactNode` | `-`                                            | Content placed on top of the aurora background          |
+| `colors`     | `string[]`  | `["#6366f1", "#a855f7", "#ec4899", "#06b6d4"]` | Array of colors used for the aurora gradient blobs      |
+| `speed`      | `number`    | `1`                                            | Animation speed multiplier (2 is twice as fast)         |
+| `opacity`    | `number`    | `0.6`                                          | Opacity of the entire aurora layer (0-1)                |
+| `blur`       | `number`    | `0`                                            | CSS blur in px applied to the aurora layer              |
+| `intensity`  | `number`    | `1`                                            | Color intensity multiplier, controls glow strength (0-2) |
+| `className`  | `string`    | `-`                                            | Additional class names for the container                |

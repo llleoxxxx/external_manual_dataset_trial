@@ -1,0 +1,10 @@
+name: magicui-aurora
+channels:
+  - conda-forge
+  - defaults
+dependencies:
+  - python=3.11
+  - nodejs=20
+  - pip
+  - pip:
+    - shellcheck-py==0.9.0.6
